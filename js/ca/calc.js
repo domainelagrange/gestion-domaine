@@ -243,11 +243,12 @@ export function spaParMois(dayspa, P, year) {
   }
   return rows.map(r2);
 }
-export function bonsParMois(bons, year) {
+/* Bons cadeaux : au mois de la vente, au prix payé, hors TVA (taux du Day Spa) */
+export function bonsParMois(bons, year, P = DEF_PARAMS) {
   const rows = Array(12).fill(0), Y = String(year);
   for (const b of bons) {
     if (b.statut === "annule" || b.paiement === "Offert" || !(b.achatLe || "").startsWith(Y)) continue;
-    rows[+b.achatLe.slice(5, 7) - 1] += Number(b.prix ?? b.montant) || 0;
+    rows[+b.achatLe.slice(5, 7) - 1] += (Number(b.prix ?? b.montant) || 0) / (1 + P.tvaSpa);
   }
   return rows.map(r2);
 }

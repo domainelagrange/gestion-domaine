@@ -81,7 +81,7 @@ function drawTdb() {
   const totRow = { ents: Object.fromEntries(ents.map(e => [e.id, sum(T.mois.map(m => m.ents[e.id]))])), spa: sum(T.mois.map(m => m.spa)), bons: sum(T.mois.map(m => m.bons)), total: tot };
   const objT = sum(O.obj || []);
   h += `</tbody><tfoot>${ligne("Total", totRow, totN1, objT).replace(/<tr class="">/, "<tr>")}</tfoot></table></div>
-    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20), sans la part réglée par un bon cadeau. Bons cadeaux : au mois de la vente, au prix payé.</p>`;
+    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20), sans la part réglée par un bon cadeau. Bons cadeaux : au mois de la vente, au prix payé, hors TVA (÷ 1,20).</p>`;
   /* détail par logement */
   const de = P.ents.find(e => e.id === st.detEnt) || P.ents[0], D = T.detail[de.id], D1 = N1.detail[de.id];
   h += `<section class="sec" style="margin-top:22px"><div class="sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Détail par logement</h2>
@@ -443,7 +443,7 @@ function drawReglages() {
       <div class="tablewrap"><table class="t"><thead><tr><th>Année</th>${P.ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}</tr></thead><tbody>
       ${years.map(yy => { const t = lastTx(yy); return `<tr><td>${yy}</td>${P.ents.map(e => `<td class="r">${inp(`data-tx="${yy}|${e.id}"`, P.taxe[yy]?.[e.id] ?? t[e.id])}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>
       <p class="muted small">Une année sans taux reprend celui de l'année d'avant.</p>
-      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label></div>
+      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa et bons cadeaux (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label></div>
       <h3 style="margin:8px 0 0">Ouverture des logements</h3>
       <div class="grid2">${P.ents.flatMap(e => e.chambres ? e.chambres.map(c => [`${e.id}|${c.id}`, `Chambre ${c.nom}`, c.ouverture]) : [[e.id, e.nom, e.ouverture]]).map(([k, l, d]) => `<label class="f">${esc(l)}<input type="date" data-ouv="${k}" value="${d || ""}"></label>`).join("")}</div>
       <p class="muted small">Sert au taux de remplissage (une chambre compte à partir de son ouverture).</p>
