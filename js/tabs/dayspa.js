@@ -9,7 +9,7 @@ const GUIDE = [["65–70 °C", "première expérience ou personne peu habituée"
 const PREP_ASK = "Afin de préparer votre espace bien-être dans les meilleures conditions, pourriez-vous nous indiquer par retour de mail :";
 
 let ctx, root, D, S, LOGO_URI = "img/logo-domaine.jpg";
-const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", acompteManuel: "", lien: "",
+const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", acompteManuel: "", viaBon: false, lien: "",
   r: { M: 0, L: 0, XL: 0 }, c: { M: 0, L: 0, XL: 0 }, temp: "", ask: { r: true, c: true, t: true }, note: "", acompteRecu: false, statut: "a_confirmer" });
 const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
 const setP = (o, p, v) => { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => { a[k] = a[k] ?? {}; a = a[k]; }); a[ks.at(-1)] = v; };
@@ -29,7 +29,7 @@ function calc(d = D) {
   const p = S.prix[d.f] || {}; let auto;
   if (p.pp != null) auto = (num(p.pp) || 0) * d.n; else auto = (num(p.base) || 0) + (num(p.supp) || 0) * Math.max(0, d.n - 2);
   const man = num(d.prixManuel), t = man != null ? man : auto, g = GRANGE(d.f), pct = num(S.pct) || 0, acM = num(d.acompteManuel);
-  const ac = g ? (acM != null ? Math.min(acM, t) : Math.round(t * pct) / 100) : 0;
+  const ac = g && !d.viaBon ? (acM != null ? Math.min(acM, t) : Math.round(t * pct) / 100) : 0;
   return { t, man: man != null, g, pct, ac, acMan: g && acM != null, solde: Math.round((t - ac) * 100) / 100 };
 }
 function model() {
@@ -40,18 +40,18 @@ function model() {
   return { c, known, ask, askT: D.ask.t, salut: (D.civ || "Madame") + (D.nom.trim() ? " " + D.nom.trim() : "") + ",",
     intro: ["Merci pour votre réservation.", "Nous nous engageons à vous offrir la meilleure expérience possible.", "Si vous avez des questions, n'hésitez pas à nous contacter."],
     formule: NOMS[D.f], date: dfmt(D.date), h1: hfmt(D.h1), h2: hfmt(D.h2),
-    regl: (c.g ? "Règlement du solde sur place" : "Règlement sur place") + " en espèces, CB ou chèques ANCV.", note: D.note.trim(),
+    regl: D.viaBon ? "Votre Day Spa est réglé par votre bon cadeau." : (c.g ? "Règlement du solde sur place" : "Règlement sur place") + " en espèces, CB ou chèques ANCV.", note: D.note.trim(),
     fin: c.g ? "Nous restons à votre disposition pour toute question et vous souhaitons d'ores et déjà une agréable parenthèse de détente." : "" };
 }
 function toText(M) {
   const L = ["Merci pour votre réservation !", "", M.salut, "", ...M.intro, "", `Votre Day Spa formule « ${M.formule} » est prévu le`, M.date || "[date]", `de ${M.h1 || "[heure]"} à ${M.h2 || "[heure]"}`, "",
-    `Nombre de participants : ${D.n}`, `Tarif : ${eur(M.c.t)}`, M.regl];
+    `Nombre de participants : ${D.n}`, ...(D.viaBon ? [] : [`Tarif : ${eur(M.c.t)}`]), M.regl];
   if (M.known.length || M.ask.length || M.askT) {
     L.push("", "POUR PRÉPARER VOTRE VENUE");
     if (M.known.length) L.push("Nous avons bien noté :", ...M.known.map(([a, b]) => `${a} : ${b}`));
     if (M.ask.length || M.askT) { if (M.known.length) L.push(""); L.push(PREP_ASK, ...M.ask.map(([a, b]) => `${a} : ${b}`)); if (M.askT) L.push("Température souhaitée pour le sauna :", ...GUIDE.map(([a, b]) => `   ${a} : ${b}`)); }
   }
-  if (M.c.g) L.push("", "ACOMPTE", `Afin de valider définitivement votre réservation, un acompte de ${M.c.acMan ? "" : M.c.pct + " %, soit "}${eur(M.c.ac)}, vous est demandé via notre lien de paiement sécurisé :`, D.lien.trim() || "[lien de paiement]", "Cet acompte est non remboursable.", `Le solde de ${eur(M.c.solde)} sera à régler sur place.`);
+  if (M.c.g && !D.viaBon) L.push("", "ACOMPTE", `Afin de valider définitivement votre réservation, un acompte de ${M.c.acMan ? "" : M.c.pct + " %, soit "}${eur(M.c.ac)}, vous est demandé via notre lien de paiement sécurisé :`, D.lien.trim() || "[lien de paiement]", "Cet acompte est non remboursable.", `Le solde de ${eur(M.c.solde)} sera à régler sur place.`);
   if (M.note) L.push("", M.note);
   L.push(""); if (M.fin) L.push(M.fin); L.push("Au plaisir de vous accueillir au Domaine La Grange.");
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -66,13 +66,13 @@ function toHtml(M, mode) {
   const logo = `<img src="${LOGO_URI}" alt="Domaine La Grange Ungersheim" width="280" style="display:block;margin:0 auto;width:280px;max-width:100%;height:auto;border:0">`;
   let b = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:#faf5f0;border:1px solid ${LINE};border-radius:8px;margin:0 0 4px"><tr><td style="padding:20px 22px;text-align:center">`
     + P(`Votre Day Spa formule « ${esc(M.formule)} » est prévu le<br><b>${M.date ? esc(M.date) : ph("date")}</b><br><b>de ${M.h1 ? esc(M.h1) : ph("heure")} à ${M.h2 ? esc(M.h2) : ph("heure")}</b>`)
-    + P(`<b>Nombre de participants :</b> ${D.n}<br><b>Tarif :</b> ${esc(eur(M.c.t))}`) + P(esc(M.regl), "margin:0;font-size:15px") + `</td></tr></table>`;
+    + P(`<b>Nombre de participants :</b> ${D.n}${D.viaBon ? "" : `<br><b>Tarif :</b> ${esc(eur(M.c.t))}`}`) + P(esc(M.regl), "margin:0;font-size:15px") + `</td></tr></table>`;
   if (M.known.length || M.ask.length || M.askT) {
     b += H("POUR PRÉPARER VOTRE VENUE");
     if (M.known.length) b += P("Nous avons bien noté :<br>" + kv(M.known));
     if (M.ask.length || M.askT) { b += P(esc(PREP_ASK)); if (M.ask.length) b += P(kv(M.ask)); if (M.askT) b += P("<b>Température souhaitée pour le sauna :</b><br>" + GUIDE.map(([a, t]) => `<b>${a}</b> : ${t}`).join("<br>")); }
   }
-  if (M.c.g) {
+  if (M.c.g && !D.viaBon) {
     const l = D.lien.trim(), ok = /^https:\/\//.test(l);
     b += HR + H("ACOMPTE") + P(`Afin de valider définitivement votre réservation, un acompte de <b>${M.c.acMan ? "" : M.c.pct + " %, soit "}${esc(eur(M.c.ac))}</b>, vous est demandé via notre <b>lien de paiement sécurisé :</b>`);
     b += ok ? P(`<a href="${esc(l)}" style="color:${B};font-weight:bold;text-decoration:underline;word-break:break-all">${esc(l)}</a>`) : P(ph("lien de paiement"));
@@ -90,7 +90,7 @@ function toHtml(M, mode) {
 }
 function missing() {
   const m = []; if (!/^\S+@\S+\.\S+$/.test(D.email.trim())) m.push("e-mail"); if (!D.nom.trim()) m.push("nom"); if (!D.date) m.push("date"); if (!D.h1 || !D.h2) m.push("horaires");
-  if (GRANGE(D.f) && !/^https:\/\//.test(D.lien.trim())) m.push("lien de paiement");
+  if (GRANGE(D.f) && !D.viaBon && !/^https:\/\//.test(D.lien.trim())) m.push("lien de paiement");
   if (!D.ask.r && !sizes(D.r)) m.push("peignoirs (ou « à demander »)"); if (!D.ask.c && !sizes(D.c)) m.push("chaussons (ou « à demander »)"); if (!D.ask.t && !D.temp) m.push("température (ou « à demander »)");
   return m;
 }
@@ -124,6 +124,7 @@ export default {
             <div><h3 style="margin-bottom:4px">Participants</h3><div class="step"><button type="button" data-n="-1" aria-label="Un de moins">−</button><input type="number" id="n" data-k="n" min="1" max="20"><button type="button" data-n="1" aria-label="Un de plus">+</button></div></div>
             <div><h3 style="margin-bottom:4px">Tarif</h3><span class="big num" id="tot"></span> <small class="muted" id="calc"></small></div>
             <label class="f" style="flex:1 1 150px">Autre montant<input type="text" id="prixManuel" data-k="prixManuel" inputmode="decimal" placeholder="vide = calcul auto"></label>
+            <label class="check" style="flex-basis:100%"><input type="checkbox" id="viaBon"><span>Le client vient avec un bon cadeau : pas de montant ni d'acompte dans le mail</span></label>
           </div>
         </section>
         <section class="card"><h2>Peignoirs, chaussons et sauna</h2>
@@ -182,6 +183,7 @@ function fill() {
   root.querySelectorAll("input[name=civ]").forEach(el => el.checked = el.value === D.civ);
   fillSettings();
   fitRobes(); drawRobes();
+  $("#viaBon").checked = !!D.viaBon;
   $("#szC").innerHTML = ["M", "L", "XL"].map(k => stepper("c", k, D.c[k])).join("");
   syncTemp(); syncAsk();
 }
@@ -199,7 +201,7 @@ function render() {
   $("#tot").textContent = eur(c.t);
   const p = pr[D.f];
   $("#calc").textContent = c.man ? "montant saisi à la main" : (p.pp != null ? `${D.n} × ${eur(num(p.pp) || 0)}` : (D.n > 2 ? `${e0(num(p.base) || 0)} + ${D.n - 2} × ${e0(num(p.supp) || 0)}` : "forfait pour 2"));
-  $("#secAc").hidden = !c.g;
+  $("#secAc").hidden = !c.g || !!D.viaBon;
   $("#acompteManuel").placeholder = `${c.pct} % = ${eur(Math.round(c.t * c.pct) / 100)}`;
   $("#acTxt").textContent = c.g ? `Acompte ${c.acMan ? "" : c.pct + " % "}: ${eur(c.ac)} · solde sur place : ${eur(c.solde)}. Créez le lien SumUp de ce montant puis collez-le ici.` : "";
   $("#editing").hidden = !D.id; $("#editTxt").textContent = D.id ? `Vous modifiez la réservation de ${D.nom || "ce client"}. Enregistrez pour garder les changements.` : "";
@@ -221,6 +223,7 @@ function wire() {
     else if (el.id === "tempO") { D.temp = el.value.trim(); if (D.temp) D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "temp") { D.temp = el.value; D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "civ") D.civ = el.value;
+    else if (el.id === "viaBon") D.viaBon = el.checked;
     else if (el.name === "f") { D.f = el.value; fitRobes(); drawRobes(); syncAsk(); const d0 = S.debut[D.f]; if (d0) D.h1 = d0; autoEnd(); if (GRANGE(D.f) && D.n < 2) D.n = 2; $("#h1").value = D.h1; $("#h2").value = D.h2; $("#n").value = D.n; }
     render();
   });
@@ -372,7 +375,7 @@ function drawFiche(keep) {
         <dt>Date</dt><dd>${r.date ? esc(dateFr(r.date)) : "—"}${r.h1 ? ` · ${esc(hfmt(r.h1))}${r.h2 ? "–" + esc(hfmt(r.h2)) : ""}` : ""}</dd>
         <dt>Formule</dt><dd>${esc(NOMS[r.f] || "")} · ${LIEU(r.f)} · ${r.n} pers.</dd>
         <dt>Contact</dt><dd>${esc([r.email, r.tel].filter(Boolean).join(" · ") || "—")}</dd>
-        <dt>Tarif</dt><dd class="num">${eur(e.total)}${g && !e.old ? ` · acompte ${eur(e.ac)}` : ""}</dd>
+        <dt>Tarif</dt><dd class="num">${eur(e.total)}${r.viaBon ? " · vient avec un bon cadeau (à noter dans les paiements)" : g && !e.old ? ` · acompte ${eur(e.ac)}` : ""}</dd>
         ${r.importe ? `<dt>Règlement noté</dt><dd>${esc(r.reglement || "—")}</dd>` : `
         <dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd><dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp === "non" ? "pas de sauna" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
         <dt>Mail</dt><dd>${r.mailCopieLe ? "copié le " + dateShort(r.mailCopieLe.slice(0, 10)) : "pas encore envoyé"}</dd>`}
