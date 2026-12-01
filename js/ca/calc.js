@@ -230,6 +230,27 @@ export function presencesTaxe(sejours, P, du, au, ents, sansCanaux = TAXE_REVERS
   return { jours, sejours: det, exclus };
 }
 
+/* ---------- CA TTC d'une période (contrôle avec eviivo) ----------
+  Séjours confirmés ayant au moins une nuit dans [du, au] (dates incluses).
+  prorata = montant × nuits dans la période ÷ nuits du séjour ; arrivee = montant des séjours arrivés dans la période. */
+export function caPeriode(sejours, P, du, au, ents) {
+  const out = Object.fromEntries(ents.map(e => [e, { n: 0, nuits: 0, prorata: 0, taxeP: 0, nArr: 0, arrivee: 0, taxeA: 0, lignes: [] }]));
+  const fin = new Date(Date.parse(au) + 864e5).toISOString().slice(0, 10);
+  for (const s of sejours) {
+    const o = out[s.ent]; if (!o || !s.arr || !s.dep) continue;
+    if (s.fx ? (s.fx.type || "Séjour") !== "Séjour" : s.statut !== "Confirmée") continue;
+    const c = calc(s, P), tot = Math.max(1, Math.round((Date.parse(s.dep) - Date.parse(s.arr)) / 864e5));
+    const a = s.arr > du ? s.arr : du, b = s.dep < fin ? s.dep : fin, nIn = Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5));
+    const arrIn = s.arr >= du && s.arr <= au;
+    if (!nIn && !arrIn) continue;
+    if (nIn) { o.n++; o.nuits += nIn; o.prorata = r2(o.prorata + c.montant * nIn / tot); o.taxeP = r2(o.taxeP + c.taxe * nIn / tot); }
+    if (arrIn) { o.nArr++; o.arrivee = r2(o.arrivee + c.montant); o.taxeA = r2(o.taxeA + c.taxe); }
+    o.lignes.push({ id: s.id, client: s.client || "", ch: s.ch, arr: s.arr, dep: s.dep, canal: s.canal || "", nuits: tot, nIn, montant: c.montant, prorata: r2(c.montant * nIn / tot), taxe: c.taxe });
+  }
+  ents.forEach(e => out[e].lignes.sort((x, y) => x.arr.localeCompare(y.arr)));
+  return out;
+}
+
 /* ---------- remplissage ---------- */
 const daysIn = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 function overlap(arr, dep, y, m) {

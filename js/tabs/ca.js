@@ -1,7 +1,7 @@
 /* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, contrats, caisse.
    Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
 import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
-import { presencesTaxe, calc, carteInfo, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
+import { presencesTaxe, caPeriode, calc, carteInfo, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
 import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
@@ -26,7 +26,7 @@ export default {
         <div class="mnav" id="caNav"><button class="iconbtn" data-act="y" data-d="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-act="y" data-d="1" aria-label="Année suivante">›</button></div></div>
       <div class="subtabs" id="caTabs">${VUES.map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
       <div id="caV" style="margin-top:18px"></div>
-      <dialog id="caDlg"></dialog><dialog id="caTx"></dialog>`;
+      <dialog id="caDlg"></dialog><dialog id="caTx"></dialog><dialog id="caPer"></dialog>`;
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
     el.addEventListener("input", onInput);
@@ -143,6 +143,7 @@ function drawResas() {
       <div class="seg">${[["tout", "Séjours"], ["averifier", `Carte à vérifier${nbVerif ? ` (${nbVerif})` : ""}`], ["annulees", "Annulations"], ["corrigees", "Corrigées"]].map(([k, l]) => `<button data-act="filtre" data-k="${k}" aria-pressed="${k === st.filtre}">${l}</button>`).join("")}</div>
       <button class="btn ghost sm" data-act="exportCsv">Exporter (tableur)</button>
       <button class="btn ghost sm" data-act="taxeOpen">Rapport taxe de séjour</button>
+      <button class="btn ghost sm" data-act="perOpen">CA TTC d'une période</button>
     </div>
     ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr>${th("arr", "Arrivée")}<th>Départ</th>${th("nuits", "Nuits", 1)}${th("client", "Client")}${insp ? "<th>Chambre</th>" : ""}${th("canal", "Canal")}${th("montant", "Montant", 1)}<th class="r">Commission</th><th class="r">Frais carte</th><th class="r">Taxe séjour</th><th class="r">TVA</th>${th("net", "Net", 1)}</tr></thead><tbody>
       ${L.map(s => `<tr class="click" data-act="open" data-id="${esc(s.id)}" ${s._c.type !== "Séjour" ? 'style="opacity:.75"' : ""}><td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td><td class="r num">${s._c.nuits}</td><td class="wrap">${esc(s.client || "")}<span class="badges">${s._c.type === "Pénalité" ? `<span class="pill off">Pénalité</span>` : s._c.type === "Correction" ? `<span class="pill off">Correction</span>` : s._c.type === "Annulée" ? `<span class="pill off">Annulée</span>` : ""}${s._k.aVerifier ? ` <span class="pill wait" title="Paiement par carte de ${eur(s._k.carte)} : frais à vérifier">Carte à vérifier</span>` : ""}${s.fx ? ` <span class="pill off">Ancien tableau</span>` : ""}${s.m?.comment ? ` <span title="${esc(s.m.comment)}">💬</span>` : ""}</span></td>${insp ? `<td>${esc(chNom(s.ch))}</td>` : ""}<td>${esc(s.canal || "")}</td><td class="r num">${eur(s._c.montant)}</td><td class="r num">${eur(s._c.fraisSite)}</td><td class="r num">${eur(s._c.fraisCarte)}</td><td class="r num">${eur(s._c.taxe)}</td><td class="r num">${eur(s._c.tva)}</td><td class="r num"><b>${eur(s._c.net)}</b></td>
@@ -194,6 +195,40 @@ function csvTaxe() {
     ...(R.exclus.length ? [[], ["Non comptés : taxe collectée et reversée par Airbnb"], ["N°", "Logement", "Chambre", "Client", "Arrivée", "Départ", "Nuits sur la période", "Adultes", "Enfants", "", "Canal"],
       ...R.exclus.map(s => [s.id, entNom(s.ent), chNom(s.ch), s.client, s.arr, s.dep, s.nuits, s.ad, s.enf, "", s.canal].map(n))] : [])];
   download(`taxe-sejour-${st.tx.du}-au-${st.tx.au}.csv`, csv(rows), "text/csv");
+}
+
+/* CA TTC d'une période, pour comparer avec le rapport « Chiffres clés » d'eviivo */
+function openPeriode() {
+  const d = $("#caPer"), now = new Date(), m0 = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 1)), m1 = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0));
+  st.per = st.per || { du: m0.toISOString().slice(0, 10), au: m1.toISOString().slice(0, 10), ents: [st.ent] };
+  d.innerHTML = `<div class="dh"><h2>CA TTC d'une période</h2><button class="iconbtn" type="button" data-x="close" aria-label="Fermer">✕</button></div>
+    <div class="db form">
+      <div class="grid2"><label class="f">Du<input type="date" id="pDu" value="${st.per.du}"></label><label class="f">Au (dernière nuit incluse)<input type="date" id="pAu" value="${st.per.au}"></label></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap">${P.ents.map(e => `<label class="check"><input type="checkbox" data-pent="${e.id}" ${st.per.ents.includes(e.id) ? "checked" : ""}> ${esc(e.nom)}</label>`).join("")}</div>
+      <div id="pRes"></div>
+    </div>
+    <div class="df"><button class="btn ghost" type="button" data-x="close">Fermer</button><button class="btn" type="button" data-x="csv">Télécharger (tableur)</button></div>`;
+  d.querySelectorAll("input").forEach(i => i.addEventListener("change", () => { st.per = { du: $("#pDu").value, au: $("#pAu").value, ents: [...d.querySelectorAll("[data-pent]")].filter(i => i.checked).map(i => i.dataset.pent) }; drawPeriode(); }));
+  d.querySelectorAll("[data-x]").forEach(b => b.addEventListener("click", () => b.dataset.x === "csv" ? csvPeriode() : d.close()));
+  drawPeriode(); d.showModal();
+}
+const perOk = () => st.per.du && st.per.au && st.per.au >= st.per.du && st.per.ents.length;
+function drawPeriode() {
+  const el = $("#pRes"); if (!el) return;
+  if (!perOk()) { el.innerHTML = `<p class="muted">Choisissez une période et au moins un logement.</p>`; return; }
+  const R = caPeriode(sejours(), P, st.per.du, st.per.au, st.per.ents), E = st.per.ents;
+  const T = k => r2(sum(E.map(e => R[e][k])));
+  el.innerHTML = `<div class="tablewrap"><table class="t"><thead><tr><th>Logement</th><th class="r">Séjours</th><th class="r">Nuits</th><th class="r">CA TTC<br>nuits de la période</th><th class="r">dont taxe<br>de séjour</th><th class="r">Séjours<br>arrivés</th><th class="r">CA TTC<br>par arrivée</th></tr></thead><tbody>
+    ${E.map(e => `<tr><td>${esc(entNom(e))}</td><td class="r num">${R[e].n}</td><td class="r num">${R[e].nuits}</td><td class="r num"><b>${eur(R[e].prorata)}</b></td><td class="r num muted">${eur(R[e].taxeP)}</td><td class="r num">${R[e].nArr}</td><td class="r num">${eur(R[e].arrivee)}</td></tr>`).join("")}
+    </tbody>${E.length > 1 ? `<tfoot><tr><td>Total</td><td class="r num">${T("n")}</td><td class="r num">${T("nuits")}</td><td class="r num">${eur(T("prorata"))}</td><td class="r num">${eur(T("taxeP"))}</td><td class="r num">${T("nArr")}</td><td class="r num">${eur(T("arrivee"))}</td></tr></tfoot>` : ""}</table></div>
+    <p class="muted small">Séjours confirmés, montant facturé TTC (avec vos corrections). « Nuits de la période » : un séjour à cheval compte au prorata de ses nuits dans la période. « Par arrivée » : séjours arrivés dans la période, comptés en entier. Le détail séjour par séjour est dans le fichier.</p>`;
+}
+function csvPeriode() {
+  if (!perOk()) return toast("Choisissez une période et au moins un logement");
+  const R = caPeriode(sejours(), P, st.per.du, st.per.au, st.per.ents), n = v => typeof v === "number" ? String(v).replace(".", ",") : v;
+  const rows = [["Logement", "N°", "Client", "Chambre", "Arrivée", "Départ", "Canal", "Nuits du séjour", "Nuits dans la période", "Montant TTC", "CA TTC de la période", "Taxe de séjour"]];
+  st.per.ents.forEach(e => R[e].lignes.forEach(l => rows.push([entNom(e), l.id, l.client, chNom(l.ch), l.arr, l.dep, l.canal, l.nuits, l.nIn, l.montant, l.prorata, l.taxe].map(n))));
+  download(`ca-ttc-${st.per.du}-au-${st.per.au}.csv`, csv(rows), "text/csv");
 }
 
 /* Fiche d'une réservation */
@@ -539,6 +574,7 @@ async function onClick(e) {
     case "sort": st.sort = st.sort[0] === b.dataset.k ? [b.dataset.k, -st.sort[1]] : [b.dataset.k, b.dataset.k === "arr" ? 1 : -1]; draw(); break;
     case "open": openFiche(b.dataset.id); break;
     case "taxeOpen": openTaxe(); break;
+    case "perOpen": openPeriode(); break;
     case "close": $("#caDlg").close(); break;
     case "resetM": {
       const s = ctx.store.get(COL_SEJ, st.editing); if (!s || !confirm("Effacer toutes les corrections de cette réservation (sauf le commentaire et le contrat) ?")) break;
