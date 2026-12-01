@@ -116,6 +116,7 @@ async function boot() {
   window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== current) go(id); });
   store.onChange(cols => { try { currentMod?.update?.(cols); } catch (e) { console.error(e); } });
   go(location.hash.slice(1) || (store.role === "gestion" ? "accueil" : "menage"));
+  import("./push.js").then(m => m.push.refresh()).catch(() => { });
 }
 boot();
 export { toast };

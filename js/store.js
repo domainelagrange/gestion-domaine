@@ -67,6 +67,9 @@ export const store = {
     } else persist();
   },
 
+  /* Appel d'une fonction de la base (ex. notifications) */
+  async rpc(fn, args) { if (!sb) throw new Error("hors ligne"); const { error } = await sb.rpc(fn, args); if (error) throw error; },
+
   /* Sauvegarde complète (export / import JSON) */
   dump() {
     const out = [];
