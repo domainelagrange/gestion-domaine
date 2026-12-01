@@ -11,7 +11,7 @@ voient les mêmes données en temps réel.
 | Tableau de bord | CA du mois, ménage à payer, Day Spa à venir, bons à honorer |
 | Ménage | Heures des intervenant(e)s, validation, export tableur, planning des prestations, tarifs, logements |
 | Bons cadeaux | Création avec code unique, impression au modèle « Carte cadeau », suivi des utilisations |
-| Day Spa | Fiche de confirmation et mail (copier vers Gmail), historique des réservations, acomptes |
+| Day Spa | Fiche de confirmation et mail (copier vers Gmail), réservations en fiche (paiements, bons et cartes cadeaux, annulation), calendrier, acompte réglable |
 | Chiffre d'affaires | Import des exports eviivo par glisser-déposer, réservations par logement (fiche modifiable), tableau de bord mensuel, remplissage, contrats des gîtes, caisse, réglages (taxe de séjour, objectifs, ouvertures). Calculs dans `js/ca/` |
 | Équipe & réglages | Accès des personnes, sauvegarde / restauration |
 

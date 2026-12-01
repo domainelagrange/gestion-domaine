@@ -393,6 +393,15 @@ function drawCaisse() {
   }
   const mixtes = [];
   for (const r of ctx.store.list("dayspa")) {
+    if ((r.paiements || []).length) {
+      if (r.statut === "annule" && r.acompteGarde === false) continue;
+      for (const p of r.paiements) {
+        if (!(p.date || "").startsWith(y) || p.bonCode) continue;
+        const i = +p.date.slice(5, 7) - 1, md = p.mode === "Virement" ? "vir" : modeSpa(p.mode), amt = Number(p.montant) || 0;
+        if (md === "especes") rows[i].spaEsp += amt; else if (md === "cheque") rows[i].cheque += amt; else if (md === "ancv") rows[i].ancv += amt; else if (md === "vir") rows[i].vir += amt;
+      }
+      continue;
+    }
     if (r.statut === "annule" || !(r.date || "").startsWith(y)) continue;
     const md = modeSpa(r.reglement), i = +r.date.slice(5, 7) - 1, amt = Number(r.total) || 0;
     if (md === "especes") rows[i].spaEsp += amt; else if (md === "cheque") rows[i].cheque += amt; else if (md === "ancv") rows[i].ancv += amt; else if (md === "mixte") mixtes.push(r);
@@ -402,7 +411,7 @@ function drawCaisse() {
   const ligne = (lbl, r) => `<tr><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(r.esp[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(r.spaEsp)}</td><td class="r num"><b>${eur(totEsp(r))}</b></td><td class="r num">${eur(r.cheque)}</td><td class="r num">${eur(r.ancv)}</td><td class="r num muted">${eur(r.vir)}</td></tr>`;
   $("#caV").innerHTML = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">Espèces ${esc(e.nom)}</th>`).join("")}<th class="r">Espèces Day Spa</th><th class="r">Total espèces</th><th class="r">Chèques</th><th class="r">ANCV</th><th class="r">Virements</th></tr></thead><tbody>
     ${rows.map((r, i) => ligne(MOIS[i], r)).join("")}</tbody><tfoot>${ligne("Total", T)}</tfoot></table></div>
-    <p class="muted small">Hébergements : paiements eviivo à leur date de paiement. Day Spa : d'après le règlement noté dans la réservation, à la date du spa.</p>
+    <p class="muted small">Hébergements : paiements eviivo à leur date de paiement. Day Spa : paiements notés dans la fiche, à leur date (anciens Day Spa : règlement du tableau, à la date du spa).</p>
     ${mixtes.length ? `<section class="sec" style="margin-top:18px"><h3>Day Spa à paiement mixte (non comptés ci-dessus)</h3><div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mixtes.map(r => `<tr><td>${dateShort(r.date)}</td><td>${esc(r.nom || "")}</td><td>${esc(r.reglement || "")}</td><td class="r num">${eur(r.total)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
 }
 

@@ -1,5 +1,5 @@
 /* Onglet Day Spa : reprise de « Confirmation Day Spa » + historique partagé des réservations */
-import { $, esc, num, eur, todayS, dateShort, toast, uid } from "../util.js";
+import { $, esc, num, eur, todayS, dateShort, dateFr, dayLong, ymd, isWE, holidayName, monthLabel, monthNav, toast, uid } from "../util.js";
 import { settings, saveSettings, DEFAULTS } from "../settings.js";
 
 const C = "dayspa", DRAFT = "lagrange-dayspa-brouillon";
@@ -9,7 +9,7 @@ const GUIDE = [["65–70 °C", "première expérience ou personne peu habituée"
 const PREP_ASK = "Afin de préparer votre espace bien-être dans les meilleures conditions, pourriez-vous nous indiquer par retour de mail :";
 
 let ctx, root, D, S, LOGO_URI = "img/logo-domaine.jpg";
-const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", lien: "",
+const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", acompteManuel: "", lien: "",
   r: { M: 0, L: 0, XL: 0 }, c: { M: 0, L: 0, XL: 0 }, temp: "", ask: { r: true, c: true, t: true }, note: "", acompteRecu: false, statut: "a_confirmer" });
 const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
 const setP = (o, p, v) => { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => { a[k] = a[k] ?? {}; a = a[k]; }); a[ks.at(-1)] = v; };
@@ -24,8 +24,9 @@ const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify(D)); 
 function calc(d = D) {
   const p = S.prix[d.f] || {}; let auto;
   if (p.pp != null) auto = (num(p.pp) || 0) * d.n; else auto = (num(p.base) || 0) + (num(p.supp) || 0) * Math.max(0, d.n - 2);
-  const man = num(d.prixManuel), t = man != null ? man : auto, g = GRANGE(d.f), pct = num(S.pct) || 0, ac = g ? Math.round(t * pct) / 100 : 0;
-  return { t, man: man != null, g, pct, ac, solde: Math.round((t - ac) * 100) / 100 };
+  const man = num(d.prixManuel), t = man != null ? man : auto, g = GRANGE(d.f), pct = num(S.pct) || 0, acM = num(d.acompteManuel);
+  const ac = g ? (acM != null ? Math.min(acM, t) : Math.round(t * pct) / 100) : 0;
+  return { t, man: man != null, g, pct, ac, acMan: g && acM != null, solde: Math.round((t - ac) * 100) / 100 };
 }
 function model() {
   const c = calc(), known = [], ask = [], rk = sizes(D.r), ck = sizes(D.c);
@@ -46,7 +47,7 @@ function toText(M) {
     if (M.known.length) L.push("Nous avons bien noté :", ...M.known.map(([a, b]) => `${a} : ${b}`));
     if (M.ask.length || M.askT) { if (M.known.length) L.push(""); L.push(PREP_ASK, ...M.ask.map(([a, b]) => `${a} : ${b}`)); if (M.askT) L.push("Température souhaitée pour le sauna :", ...GUIDE.map(([a, b]) => `   ${a} : ${b}`)); }
   }
-  if (M.c.g) L.push("", "ACOMPTE", `Afin de valider définitivement votre réservation, un acompte de ${M.c.pct} %, soit ${eur(M.c.ac)}, vous est demandé via notre lien de paiement sécurisé :`, D.lien.trim() || "[lien de paiement]", "Cet acompte est non remboursable.", `Le solde de ${eur(M.c.solde)} sera à régler sur place.`);
+  if (M.c.g) L.push("", "ACOMPTE", `Afin de valider définitivement votre réservation, un acompte de ${M.c.acMan ? "" : M.c.pct + " %, soit "}${eur(M.c.ac)}, vous est demandé via notre lien de paiement sécurisé :`, D.lien.trim() || "[lien de paiement]", "Cet acompte est non remboursable.", `Le solde de ${eur(M.c.solde)} sera à régler sur place.`);
   if (M.note) L.push("", M.note);
   L.push(""); if (M.fin) L.push(M.fin); L.push("Au plaisir de vous accueillir au Domaine La Grange.");
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -69,7 +70,7 @@ function toHtml(M, mode) {
   }
   if (M.c.g) {
     const l = D.lien.trim(), ok = /^https:\/\//.test(l);
-    b += HR + H("ACOMPTE") + P(`Afin de valider définitivement votre réservation, un acompte de <b>${M.c.pct} %, soit ${esc(eur(M.c.ac))}</b>, vous est demandé via notre <b>lien de paiement sécurisé :</b>`);
+    b += HR + H("ACOMPTE") + P(`Afin de valider définitivement votre réservation, un acompte de <b>${M.c.acMan ? "" : M.c.pct + " %, soit "}${esc(eur(M.c.ac))}</b>, vous est demandé via notre <b>lien de paiement sécurisé :</b>`);
     b += ok ? P(`<a href="${esc(l)}" style="color:${B};font-weight:bold;text-decoration:underline;word-break:break-all">${esc(l)}</a>`) : P(ph("lien de paiement"));
     b += P("<b>Cet acompte est non remboursable.</b>") + P(`Le solde de <b>${esc(eur(M.c.solde))}</b> sera à régler sur place.`);
   }
@@ -98,11 +99,11 @@ export default {
     fetch("img/logo-domaine.jpg").then(r => r.blob()).then(bl => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); })).then(u => { LOGO_URI = u; render(); }).catch(() => { });
     el.innerHTML = `
     <div class="page-head"><div><h1>Day Spa</h1><p class="sub">Remplissez pendant l'appel : le mail de confirmation s'écrit tout seul à côté.</p></div>
-      <div class="actions"><button class="btn line" data-act="reset">Nouveau client</button><button class="btn ghost" data-act="saveRes">Enregistrer la réservation</button></div></div>
-    <div class="subtabs" id="dsSub"><button data-act="dsub" data-k="form" aria-current="page">Confirmation</button><button data-act="dsub" data-k="hist">Réservations</button></div>
+      <div class="actions" id="dsActs"><button class="btn line" data-act="reset">Nouveau client</button><button class="btn ghost" data-act="saveRes">Enregistrer la réservation</button></div></div>
+    <div class="subtabs" id="dsSub"><button data-act="dsub" data-k="form" aria-current="page">Nouvelle réservation</button><button data-act="dsub" data-k="hist">Réservations</button><button data-act="dsub" data-k="cal">Calendrier</button></div>
     <div id="dsForm" class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
       <form class="form" id="form" autocomplete="off">
-        <p class="note info" id="editing" hidden></p>
+        <div class="note info" id="editing" hidden style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span id="editTxt"></span><button type="button" class="btn sm line" data-act="stopEdit" style="margin-left:auto">Fermer sans enregistrer</button></div>
         <section class="card"><h2 style="margin-bottom:10px">Formule</h2>
           <h3 style="margin-bottom:6px">L'Inspiration · à l'heure, règlement sur place</h3>
           <div class="dcards" style="margin-bottom:12px"><label class="dcard"><input type="radio" name="f" value="express"><b>Express</b><span id="pe"></span></label><label class="dcard"><input type="radio" name="f" value="relaxation"><b>Relaxation</b><span id="pr"></span></label></div>
@@ -129,8 +130,8 @@ export default {
             <div class="rchips">${[65, 70, 80, 90].map(t => `<label class="rchip"><input type="radio" name="temp" value="${t}">${t} °C</label>`).join("")}<label class="rchip other" id="otherChip">Autre <input type="number" id="tempO" min="40" max="110" placeholder="75" aria-label="Autre température"> °C</label></div></div>
         </section>
         <section class="card form" id="secAc"><h2>Acompte</h2>
-          <label class="f">Lien de paiement SumUp<input type="url" id="lien" data-k="lien" placeholder="https://…"></label><p class="muted small" id="acTxt" style="margin:0"></p>
-          <label class="check"><input type="checkbox" id="acompteRecu"><span>Acompte reçu</span></label>
+          <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)"><label class="f">Montant de l'acompte<input type="text" inputmode="decimal" id="acompteManuel" data-k="acompteManuel"></label>
+          <label class="f">Lien de paiement SumUp<input type="url" id="lien" data-k="lien" placeholder="https://…"></label></div><p class="muted small" id="acTxt" style="margin:0"></p>
         </section>
         <section class="card form"><h2>Petit mot en plus</h2><label class="f">Ajouté avant la formule de fin (facultatif)<textarea id="note" data-k="note"></textarea></label></section>
         <details class="card" id="reglages"><summary>Réglages : tarifs, durées, objets des mails (communs à tous les postes)</summary>
@@ -154,12 +155,16 @@ export default {
         <p class="muted small" style="margin:0">Dans Gmail, cliquez dans le message et faites Ctrl + V. La réservation est enregistrée automatiquement. · <a id="gmailTxt" href="#" target="_blank" rel="noopener">Version texte simple</a></p>
       </aside>
     </div>
-    <div id="dsHist" hidden></div>`;
+    <div id="dsHist" hidden></div>
+    <div id="dsCal" hidden><div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));align-items:start">
+      <section class="sec">${monthNav("dc")}<div class="cal" id="dcCal" style="margin-top:10px"></div></section>
+      <section class="sec"><h2 id="dcTitle"></h2><div id="dcList"></div></section></div></div>
+    <dialog id="dsDlg"></dialog>`;
     wire(); fill(); render();
   },
   update(cols) {
     if (cols.has("*") || cols.has("config")) { S = settings().dayspa; if (!$("#reglages")?.open) fillSettings(); render(); }
-    if (cols.has("*") || cols.has(C)) drawHist();
+    if (cols.has("*") || cols.has(C) || cols.has("bons")) { drawHist(); drawCal(); if ($("#dsDlg")?.open && fiche) drawFiche(true); }
   }
 };
 
@@ -173,7 +178,6 @@ function fill() {
   fillSettings();
   $("#szR").innerHTML = ["M", "L", "XL"].map(k => stepper("r", k, D.r[k])).join("");
   $("#szC").innerHTML = ["M", "L", "XL"].map(k => stepper("c", k, D.c[k])).join("");
-  $("#acompteRecu").checked = !!D.acompteRecu;
   syncTemp(); syncAsk();
 }
 function syncTemp() {
@@ -191,8 +195,9 @@ function render() {
   const p = pr[D.f];
   $("#calc").textContent = c.man ? "montant saisi à la main" : (p.pp != null ? `${D.n} × ${eur(num(p.pp) || 0)}` : (D.n > 2 ? `${e0(num(p.base) || 0)} + ${D.n - 2} × ${e0(num(p.supp) || 0)}` : "forfait pour 2"));
   $("#secAc").hidden = !c.g;
-  $("#acTxt").textContent = c.g ? `Acompte ${c.pct} % : ${eur(c.ac)} · solde sur place : ${eur(c.solde)}. Créez le lien SumUp de ce montant puis collez-le ici.` : "";
-  $("#editing").hidden = !D.id; $("#editing").textContent = D.id ? "Vous modifiez une réservation enregistrée. « Nouveau client » repart d'une fiche vide." : "";
+  $("#acompteManuel").placeholder = `${c.pct} % = ${eur(Math.round(c.t * c.pct) / 100)}`;
+  $("#acTxt").textContent = c.g ? `Acompte ${c.acMan ? "" : c.pct + " % "}: ${eur(c.ac)} · solde sur place : ${eur(c.solde)}. Créez le lien SumUp de ce montant puis collez-le ici.` : "";
+  $("#editing").hidden = !D.id; $("#editTxt").textContent = D.id ? `Vous modifiez la réservation de ${D.nom || "ce client"}. Enregistrez pour garder les changements.` : "";
   const M = model(), txt = toText(M), su = subject();
   $("#mTo").textContent = D.email || "—"; $("#mSu").textContent = su; $("#mBody").innerHTML = toHtml(M, "preview");
   const m = missing(); $("#miss").textContent = m.length ? "Il manque : " + m.join(", ") : "Tout est prêt."; $("#miss").style.color = m.length ? "var(--warn)" : "var(--ok)";
@@ -211,7 +216,6 @@ function wire() {
     else if (el.id === "tempO") { D.temp = el.value.trim(); if (D.temp) D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "temp") { D.temp = el.value; D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "civ") D.civ = el.value;
-    else if (el.id === "acompteRecu") D.acompteRecu = el.checked;
     else if (el.name === "f") { D.f = el.value; const d0 = S.debut[D.f]; if (d0) D.h1 = d0; autoEnd(); if (GRANGE(D.f) && D.n < 2) D.n = 2; $("#h1").value = D.h1; $("#h2").value = D.h2; $("#n").value = D.n; }
     render();
   });
@@ -247,45 +251,234 @@ async function copyRich() {
 }
 
 /* ---------- réservations enregistrées ---------- */
+const r2 = x => Math.round((Number(x) || 0) * 100) / 100;
+const MODES = ["SumUp (lien)", "CB", "Espèces", "Chèque", "Chèque ANCV", "Virement", "Bon cadeau"];
+const LIEU = f => GRANGE(f) ? "gîte La Grange" : "L'Inspiration";
+const pays = r => r.paiements || [];
+const paye = r => r2(pays(r).reduce((a, p) => a + (Number(p.montant) || 0), 0));
+const payeHorsBon = r => r2(pays(r).reduce((a, p) => a + (p.bonCode ? 0 : Number(p.montant) || 0), 0));
+/* État du paiement d'une réservation : ancien tableau, payé, acompte attendu, reste à payer */
+function etat(r) {
+  const total = Number(r.total) || 0, ac = Number(r.acompte) || 0, g = GRANGE(r.f);
+  if (r.importe && !pays(r).length) return { old: true, total, ac, recu: total, reste: 0 };
+  const recu = r2(paye(r) + (!pays(r).length && r.acompteRecu ? ac : 0)), reste = r2(total - recu);
+  return { total, ac, recu, reste, acOk: !g || recu >= ac - 0.005, bon: pays(r).some(p => p.bonCode) };
+}
+function pillPay(r) {
+  if (r.statut === "annule") { const p = payeHorsBon(r); return p ? `<span class="pill ${r.acompteGarde !== false ? "off" : "bad"}">${r.acompteGarde !== false ? "Acompte gardé " + eur(p) : "À rembourser " + eur(p)}</span>` : ""; }
+  const e = etat(r), futur = (r.date || "") > todayS();
+  if (e.old) return `<span class="small" title="${esc(r.reglement || "")}">${esc((r.reglement || "").slice(0, 28))}</span>`;
+  if (e.reste <= 0.005) return `<span class="pill ok">Payé${e.bon ? " (bon)" : ""}</span>`;
+  if (!e.acOk && futur) return `<span class="pill wait">Acompte attendu ${eur(r2(e.ac - e.recu))}</span>`;
+  return futur ? `<span class="pill off">Reste ${eur(e.reste)} sur place</span>` : `<span class="pill wait">Reste ${eur(e.reste)} à noter</span>`;
+}
+const pillStatut = r => r.statut === "annule" ? `<span class="pill bad">Annulée</span>` : r.importe ? `<span class="pill off">Ancien tableau</span>` : r.mailCopieLe ? `<span class="pill ok">Mail envoyé</span>` : `<span class="pill wait">Mail à envoyer</span>`;
+
 async function saveRes(silent) {
   if (!D.nom.trim() && !D.email.trim()) return toast("Indiquez au moins le nom du client.");
-  const c = calc(); D.id = D.id || uid();
-  const rec = { ...D, total: c.t, acompte: c.ac, solde: c.solde, mailCopieLe: silent ? new Date().toISOString() : (ctx.store.get(C, D.id)?.mailCopieLe || null), updatedAt: Date.now() };
-  delete rec.id;
-  try { await ctx.store.put(C, D.id, rec); if (!silent) toast("Réservation enregistrée"); render(); }
-  catch (e) { toast("Enregistrement impossible : " + e.message); }
+  const c = calc(), editing = !!D.id; D.id = D.id || uid();
+  const cur = ctx.store.get(C, D.id) || {};
+  const rec = { ...cur, ...D, total: c.t, acompte: c.ac, solde: c.solde, mailCopieLe: silent ? new Date().toISOString() : (cur.mailCopieLe || null), updatedAt: Date.now() };
+  // paiements, statut et annulation se gèrent dans la fiche : on garde ceux enregistrés
+  for (const k of ["paiements", "statut", "acompteGarde", "acompteRecu", "importe", "reglement", "partBon", "bonCode"]) { if (k in cur) rec[k] = cur[k]; else delete rec[k]; }
+  if (!rec.statut) rec.statut = "a_confirmer";
+  delete rec.id; delete rec.owner;
+  if (pays(rec).length) rec.acompteRecu = etat(rec).acOk;
+  try {
+    await ctx.store.put(C, D.id, rec);
+    if (!silent) {
+      toast("Réservation enregistrée");
+      const id = D.id; if (editing) { newClient(); showSub("hist"); openFiche(id); } else render();
+    } else render();
+  } catch (e) { toast("Enregistrement impossible : " + e.message); }
 }
-const HCOLS = [["date", "Date"], ["nom", "Client"], ["f", "Formule"], ["n", "Pers.", 1], ["total", "Tarif", 1], ["regl", "Acompte / règlement"], ["statut", "Statut"]];
+function newClient() { const f = D.f; D = blank(); D.f = f; D.h1 = S.debut[f] || ""; D.h2 = ""; autoEnd(); if (!GRANGE(f)) D.n = 1; fill(); render(); }
+function showSub(k) {
+  root.querySelectorAll("#dsSub button").forEach(x => x.toggleAttribute("aria-current", x.dataset.k === k));
+  root.querySelector(`#dsSub [data-k="${k}"]`)?.setAttribute("aria-current", "page");
+  $("#dsForm").hidden = k !== "form"; $("#dsHist").hidden = k !== "hist"; $("#dsCal").hidden = k !== "cal"; $("#dsActs").hidden = k !== "form";
+  if (k === "hist") drawHist(); if (k === "cal") drawCal();
+}
+
+const HCOLS = [["date", "Date"], ["nom", "Client"], ["f", "Formule"], ["n", "Pers.", 1], ["total", "Tarif", 1], ["regl", "Paiement"], ["statut", "Statut"]];
 const HSORT = {
   date: r => (r.date || "") + " " + (r.h1 || ""), nom: r => (r.nom || "").trim(), f: r => NOMS[r.f] || "", n: r => Number(r.n) || 0, total: r => Number(r.total) || 0,
-  regl: r => r.importe ? (r.reglement || "") : GRANGE(r.f) ? (r.acompteRecu ? "Acompte reçu" : "Acompte attendu") : "Sur place",
-  statut: r => r.statut === "annule" ? "Annulée" : r.partBon ? "Bon cadeau" : r.importe ? "Ancien tableau" : r.mailCopieLe ? "Mail envoyé" : "Mail à envoyer"
+  regl: r => r.statut === "annule" ? -1 : etat(r).old ? 0 : etat(r).reste,
+  statut: r => r.statut === "annule" ? "Annulée" : r.importe ? "Ancien tableau" : r.mailCopieLe ? "Mail envoyé" : "Mail à envoyer"
 };
 let hsort = null;
 function drawHist() {
-  const el = $("#dsHist"); if (!el) return;
+  const el = $("#dsHist"); if (!el || el.hidden) return;
   const all = ctx.store.list(C).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const t = todayS(), avenir = all.filter(r => r.date >= t && r.statut !== "annule").reverse(), passe = all.filter(r => r.date < t || r.statut === "annule");
+  const aNoter = passe.filter(r => r.statut !== "annule" && !etat(r).old && etat(r).reste > 0.005);
   const row = r => `<tr class="click" data-act="open" data-id="${r.id}"><td>${dateShort(r.date)} ${esc(r.h1 || "")}</td><td>${esc(r.nom || "")}</td><td>${esc(NOMS[r.f] || "")}</td><td class="r num">${r.n}</td><td class="r num">${eur(r.total)}</td>
-    <td>${r.importe ? `<span class="small" title="${esc(r.reglement || "")}">${esc((r.reglement || "").slice(0, 28))}</span>` : GRANGE(r.f) ? (r.acompteRecu ? `<span class="pill ok">Acompte reçu</span>` : `<span class="pill wait">Acompte attendu</span>`) : `<span class="pill off">Sur place</span>`}</td>
-    <td>${r.statut === "annule" ? `<span class="pill bad">Annulée</span>` : r.partBon ? `<span class="pill ok" title="${esc(r.bonCode || "")}">Bon cadeau${r.partBon < r.total ? " " + eur(r.partBon) : ""}</span>` : r.importe ? `<span class="pill off">Ancien tableau</span>` : r.mailCopieLe ? `<span class="pill ok">Mail envoyé</span>` : `<span class="pill wait">Mail à envoyer</span>`}</td></tr>`;
+    <td>${pillPay(r)}</td><td>${pillStatut(r)}</td></tr>`;
   const table = (list, empty) => list.length ? `<div class="tablewrap"><table class="t"><thead><tr>${HCOLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="hsort" data-k="${k}" aria-sort="${hsort?.k === k ? (hsort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${hsort?.k === k ? (hsort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>` : `<div class="card empty">${empty}</div>`;
   const tri = list => { if (!hsort) return list; const { k, dir } = hsort, f = HSORT[k], vide = v => v === "" || v == null;
     return [...list].sort((a, b) => { const x = f(a), y = f(b); if (vide(x) !== vide(y)) return vide(x) ? 1 : -1;
       return dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { sensitivity: "base", numeric: true })); }); };
-  el.innerHTML = `<div class="sec"><h2>À venir</h2>${table(tri(avenir), "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${table(tri(passe).slice(0, 600), "Rien pour l'instant.")}
-    <p class="muted small">Cliquez sur une ligne pour la rouvrir dans la fiche de confirmation.</p></div>`;
+  el.innerHTML = `<div class="sec">${aNoter.length ? `<p class="note">${aNoter.length} Day Spa passé${aNoter.length > 1 ? "s ont" : " a"} encore un reste à payer : ouvrez-le${aNoter.length > 1 ? "s" : ""} pour noter le paiement.</p>` : ""}
+    <h2>À venir</h2>${table(tri(avenir), "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${table(tri(passe).slice(0, 600), "Rien pour l'instant.")}
+    <p class="muted small">Cliquez sur une ligne pour ouvrir la fiche : paiements, modification, annulation.</p></div>`;
 }
+
+/* ---------- calendrier ---------- */
+let calM = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(), calDay = todayS();
+function drawCal() {
+  const el = $("#dsCal"); if (!el || el.hidden) return;
+  $("#dcLbl").textContent = monthLabel(calM);
+  const by = {}; ctx.store.list(C).filter(r => r.statut !== "annule" && r.date).forEach(r => (by[r.date] ||= []).push(r));
+  Object.values(by).forEach(l => l.sort((a, b) => (a.h1 || "").localeCompare(b.h1 || "")));
+  const y = calM.getFullYear(), m = calM.getMonth(), first = new Date(y, m, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+  let h = ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"].map(d => `<div class="dow">${d}</div>`).join(""); const t = todayS();
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i); if (i >= 35 && d.getMonth() !== m) break;
+    const s = ymd(d), rs = by[s] || [];
+    const cls = ["day", d.getMonth() !== m ? "out" : "", holidayName(s) ? "ferie" : (isWE(s) ? "we" : ""), s === t ? "today" : ""].join(" ");
+    h += `<button class="${cls}" data-act="cday" data-d="${s}" aria-pressed="${s === calDay}" aria-label="${dayLong(s)}${rs.length ? `, ${rs.length} Day Spa` : ""}"><span class="num">${d.getDate()}</span><span class="marks">${rs.slice(0, 4).map(r => `<i class="${GRANGE(r.f) ? "full" : ""}"></i>`).join("")}</span></button>`;
+  }
+  $("#dcCal").innerHTML = h;
+  const dl = by[calDay] || [];
+  $("#dcTitle").textContent = dayLong(calDay) + (holidayName(calDay) ? " · " + holidayName(calDay) : "");
+  $("#dcList").innerHTML = (dl.length ? `<div class="list">${dl.map(r => `<div class="item click" data-act="open" data-id="${r.id}" style="cursor:pointer"><span class="stripe" style="--cc:${GRANGE(r.f) ? "var(--accent)" : "var(--line)"}"></span>
+      <div class="main"><span class="t">${esc(hfmt(r.h1))}${r.h2 ? "–" + esc(hfmt(r.h2)) : ""} · ${esc(NOMS[r.f] || "")} · ${esc(r.nom || "")}</span><span class="s">${r.n} pers. · ${LIEU(r.f)} · ${eur(r.total)}</span></div>
+      <div class="side2">${pillPay(r)}</div></div>`).join("")}</div>` : `<div class="card empty">Aucun Day Spa ce jour-là.</div>`)
+    + `<p class="muted small">Point plein : Détente ou Privilège (gîte La Grange). Point vide : Express ou Relaxation (L'Inspiration).</p>`;
+}
+
+/* ---------- fiche d'une réservation ---------- */
+let fiche = null, confirmAnn = false;
+const bonUsed = b => (b.utilisations || []).reduce((a, u) => a + (Number(u.montant) || 0), 0);
+const bonReste = b => b.type === "montant" ? r2((Number(b.montant) || 0) - bonUsed(b)) : null;
+const bonOk = b => b.statut !== "annule" && b.statut !== "utilise" && (b.type !== "montant" || bonReste(b) > 0.005);
+const bonNom = b => `${b.code} · ${b.type === "montant" ? `carte ${eur(b.montant)} (reste ${eur(bonReste(b))})` : esc(b.prestation || "prestation")}${b.pour ? " · pour " + esc(b.pour) : ""}${b.paiement === "Offert" ? " · offert" : ""}`;
+function openFiche(id) { fiche = id; confirmAnn = false; drawFiche(false); }
+function drawFiche(keep) {
+  const r = ctx.store.get(C, fiche), d = $("#dsDlg"); if (!r) { if (d.open) d.close(); return; }
+  const ae = document.activeElement; if (keep && /^(INPUT|SELECT)$/.test(ae?.tagName || "") && d.querySelector("#payForm")?.contains(ae)) return;
+  const e = etat(r), ann = r.statut === "annule", g = GRANGE(r.f);
+  const sz = (ask, o) => ask ? "à demander" : (sizes(o || {}) || "—");
+  const bons = ctx.store.list("bons").filter(bonOk).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  d.innerHTML = `<div class="dh"><h2>${esc([r.civ, r.nom].filter(Boolean).join(" ") || "Réservation")} <span class="muted small" style="font-weight:500">Day Spa ${esc(NOMS[r.f] || "")}</span></h2><button class="iconbtn" type="button" data-act="fclose" aria-label="Fermer">✕</button></div>
+    <div class="db form">
+      ${ann ? `<p class="note">Réservation annulée.</p>` : ""}
+      <dl class="kv">
+        <dt>Date</dt><dd>${r.date ? esc(dateFr(r.date)) : "—"}${r.h1 ? ` · ${esc(hfmt(r.h1))}${r.h2 ? "–" + esc(hfmt(r.h2)) : ""}` : ""}</dd>
+        <dt>Formule</dt><dd>${esc(NOMS[r.f] || "")} · ${LIEU(r.f)} · ${r.n} pers.</dd>
+        <dt>Contact</dt><dd>${esc([r.email, r.tel].filter(Boolean).join(" · ") || "—")}</dd>
+        <dt>Tarif</dt><dd class="num">${eur(e.total)}${g && !e.old ? ` · acompte ${eur(e.ac)}` : ""}</dd>
+        ${r.importe ? `<dt>Règlement noté</dt><dd>${esc(r.reglement || "—")}</dd>` : `
+        <dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd><dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
+        <dt>Mail</dt><dd>${r.mailCopieLe ? "copié le " + dateShort(r.mailCopieLe.slice(0, 10)) : "pas encore envoyé"}</dd>`}
+        ${r.note ? `<dt>Petit mot</dt><dd>${esc(r.note)}</dd>` : ""}
+      </dl>
+      <h3 style="margin:6px 0 0">Paiements</h3>
+      ${e.old ? `<p class="muted small" style="margin:0">Réservation reprise de l'ancien tableau : considérée comme réglée.</p>` : `
+      <p style="margin:0" class="num">Reçu <b>${eur(e.recu)}</b> sur ${eur(e.total)} · ${e.reste > 0.005 ? `reste <b>${eur(e.reste)}</b>` : e.reste < -0.005 ? `<b>trop perçu ${eur(-e.reste)}</b>` : "<b>tout est payé</b>"}</p>`}
+      ${!pays(r).length && r.acompteRecu && !e.old ? `<p class="muted small" style="margin:0">Acompte coché « reçu » avant cette version, sans moyen de paiement.</p>` : ""}
+      ${pays(r).length ? `<div class="tablewrap"><table class="t"><tbody>${pays(r).map(p => `<tr><td>${dateShort(p.date)}</td><td>${esc(p.mode)}${p.bonCode ? ` · ${esc(p.bonCode)}` : ""}${p.quoi ? ` <span class="muted small">${esc(p.quoi)}</span>` : ""}</td><td class="r num">${eur(p.montant)}</td><td class="r"><button class="btn sm line" type="button" data-act="delPay" data-p="${p.id}" aria-label="Retirer ce paiement">✕</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${ann ? (pays(r).some(p => p.bonCode) ? `<p class="muted small" style="margin:0">Pour rendre un bon cadeau de nouveau utilisable, retirez son paiement avec ✕.</p>` : "") + (payeHorsBon(r) ? `<label class="check"><input type="checkbox" id="acGarde" ${r.acompteGarde !== false ? "checked" : ""}> Acompte gardé (non remboursé) : compté dans le CA</label>` : "") : e.old && !pays(r).length ? "" : `
+      <form class="card form" id="payForm" style="padding:14px;background:var(--sunk)">
+        ${g && !e.acOk && !pays(r).length ? `<div><button type="button" class="btn sm" data-act="acSumup">Acompte reçu par SumUp : ${eur(r2(e.ac - e.recu))}</button></div>` : ""}
+        <div class="grid3">
+          <label class="f">Date<input type="date" id="pDate" value="${todayS()}"></label>
+          <label class="f">Moyen de paiement<select id="pMode">${MODES.map(m => `<option>${m}</option>`).join("")}</select></label>
+          <label class="f">Montant (€)<input type="text" inputmode="decimal" id="pMt" value="${e.reste > 0 ? e.reste : ""}"></label>
+        </div>
+        <label class="f" id="pBonL" hidden>Bon ou carte cadeau<select id="pBon"><option value="">Choisir…</option>${bons.map(b => `<option value="${esc(b.id)}">${bonNom(b)}</option>`).join("")}</select></label>
+        <p class="muted small" id="pBonTxt" hidden style="margin:0"></p>
+        <div><button class="btn" type="submit">Ajouter le paiement</button></div>
+      </form>`}
+    </div>
+    <div class="df">
+      ${ann ? `<button class="btn danger" type="button" data-act="delRes" style="margin-right:auto">${confirmAnn ? "Confirmer la suppression" : "Supprimer"}</button><button class="btn ghost" type="button" data-act="reactiver">Réactiver</button>`
+        : `<button class="btn danger" type="button" data-act="annRes" style="margin-right:auto">${confirmAnn ? "Confirmer l'annulation" : "Annuler la réservation"}</button>`}
+      ${r.importe ? "" : `<button class="btn ghost" type="button" data-act="edit">Modifier</button>`}<button class="btn" type="button" data-act="fclose">Fermer</button>
+    </div>`;
+  const f = $("#payForm");
+  if (f) {
+    const sync = () => {
+      const isBon = $("#pMode").value === "Bon cadeau", b = ctx.store.get("bons", $("#pBon").value);
+      $("#pBonL").hidden = !isBon; $("#pBonTxt").hidden = !isBon || !b;
+      if (isBon && b) $("#pBonTxt").textContent = b.paiement === "Offert" ? "Bon offert : cette part n'entre jamais dans le CA." : b.type === "montant" ? "Carte cadeau à montant : cette part compte dans le CA du Day Spa, et elle est déduite de la carte." : "Bon prestation : déjà compté dans le CA à sa vente, cette part ne sera pas recomptée. Le bon passe en « utilisé ».";
+    };
+    f.addEventListener("change", ev => {
+      if (ev.target.id === "pBon") { const b = ctx.store.get("bons", ev.target.value); if (b) { const lim = b.type === "montant" ? bonReste(b) : Number(b.tarif ?? b.prix) || e.reste; $("#pMt").value = r2(Math.max(0, Math.min(e.reste, lim))) || ""; } }
+      sync();
+    });
+    f.addEventListener("submit", ev => { ev.preventDefault(); addPay(); });
+    sync();
+  }
+  $("#acGarde")?.addEventListener("change", ev => ctx.store.patch(C, r.id, { acompteGarde: ev.target.checked }).catch(er => toast("Erreur : " + er.message)));
+  if (!d.open) { d.showModal(); d.addEventListener("close", () => { fiche = null; }, { once: true }); }
+}
+async function savePays(r, list) {
+  const rec = { ...r, paiements: list }; delete rec.id; delete rec.owner;
+  rec.acompteRecu = etat(rec).acOk;
+  await ctx.store.put(C, r.id, rec);
+}
+async function addPay(quick) {
+  const r = ctx.store.get(C, fiche); if (!r) return;
+  const e = etat(r);
+  const p = quick ? { id: uid(), date: todayS(), mode: "SumUp (lien)", montant: r2(e.ac - e.recu), quoi: "acompte" }
+    : { id: uid(), date: $("#pDate").value || todayS(), mode: $("#pMode").value, montant: num($("#pMt").value) };
+  if (!(p.montant > 0)) return toast("Indiquez le montant payé.");
+  let bon = null;
+  if (p.mode === "Bon cadeau") {
+    bon = ctx.store.get("bons", $("#pBon").value); if (!bon) return toast("Choisissez le bon ou la carte cadeau.");
+    if (bon.type === "montant" && p.montant > bonReste(bon) + 0.005) return toast("C'est plus que le reste de la carte (" + eur(bonReste(bon)) + ").");
+    p.bonCode = bon.code; p.bonId = bon.id;
+  }
+  if (!quick && GRANGE(r.f) && !pays(r).length && !e.acOk) p.quoi = p.montant >= e.reste - 0.005 ? "" : "acompte";
+  if (!p.quoi) delete p.quoi;
+  try {
+    if (bon) {
+      const u = { date: p.date, note: `Day Spa ${NOMS[r.f]} du ${dateShort(r.date)} · ${r.nom || ""}`.trim(), dayspa: r.id, pay: p.id };
+      if (bon.type === "montant") u.montant = p.montant;
+      const patch = { utilisations: [...(bon.utilisations || []), u] }; if (bon.type !== "montant") patch.statut = "utilise";
+      await ctx.store.patch("bons", bon.id, patch);
+    }
+    await savePays(r, [...pays(r), p]); toast("Paiement noté");
+  } catch (er) { toast("Erreur : " + er.message); }
+}
+async function delPay(pid) {
+  const r = ctx.store.get(C, fiche); if (!r) return;
+  const p = pays(r).find(x => x.id === pid); if (!p) return;
+  try {
+    const bon = p.bonId && ctx.store.get("bons", p.bonId);
+    if (bon) {
+      const u = (bon.utilisations || []).filter(x => x.pay !== pid), patch = { utilisations: u };
+      if (bon.type !== "montant" && bon.statut === "utilise" && !u.length) patch.statut = "actif";
+      await ctx.store.patch("bons", bon.id, patch);
+    }
+    await savePays(r, pays(r).filter(x => x.id !== pid)); toast("Paiement retiré");
+  } catch (er) { toast("Erreur : " + er.message); }
+}
+
 function onClick(ev) {
   const b = ev.target.closest("[data-act]"); if (!b || !root.contains(b)) return;
   const a = b.dataset.act;
-  if (a === "dsub") { root.querySelectorAll("#dsSub button").forEach(x => x.toggleAttribute("aria-current", x === b)); b.setAttribute("aria-current", "page"); $("#dsForm").hidden = b.dataset.k !== "form"; $("#dsHist").hidden = b.dataset.k !== "hist"; drawHist(); }
-  if (a === "reset") { const f = D.f; D = blank(); D.f = f; D.h1 = S.debut[f] || ""; D.h2 = ""; autoEnd(); if (!GRANGE(f)) D.n = 1; fill(); render(); $("#nom").focus(); }
+  if (a === "dsub") showSub(b.dataset.k);
+  if (a === "reset" || a === "stopEdit") { newClient(); $("#nom").focus(); }
   if (a === "saveRes") saveRes(false);
   if (a === "hsort") { const k = b.dataset.k; hsort = hsort?.k === k ? { k, dir: -hsort.dir } : { k, dir: 1 }; drawHist(); }
-  if (a === "open") {
-    const r = ctx.store.get(C, b.dataset.id); if (!r) return;
-    D = { ...blank(), ...r }; delete D.owner; fill(); render();
-    root.querySelector('#dsSub [data-k="form"]').click(); window.scrollTo(0, 0);
+  if (a === "open") openFiche(b.dataset.id);
+  if (a === "cday") { calDay = b.dataset.d; drawCal(); }
+  if ((a === "mprev" || a === "mnext") && b.dataset.t === "dc") { calM = new Date(calM.getFullYear(), calM.getMonth() + (a === "mprev" ? -1 : 1), 1); drawCal(); }
+  if (a === "fclose") $("#dsDlg").close();
+  if (a === "acSumup") addPay(true);
+  if (a === "delPay") delPay(b.dataset.p);
+  if (a === "annRes" || a === "delRes") {
+    if (!confirmAnn) { confirmAnn = true; b.textContent = a === "annRes" ? "Confirmer l'annulation" : "Confirmer la suppression"; return; }
+    const id = fiche; confirmAnn = false;
+    (a === "annRes" ? ctx.store.patch(C, id, { statut: "annule", acompteGarde: true }).then(() => toast("Réservation annulée"))
+      : ctx.store.del(C, id).then(() => { $("#dsDlg").close(); toast("Réservation supprimée"); })).catch(er => toast("Erreur : " + er.message));
+  }
+  if (a === "reactiver") ctx.store.patch(C, fiche, { statut: "a_confirmer" }).then(() => toast("Réservation réactivée")).catch(er => toast("Erreur : " + er.message));
+  if (a === "edit") {
+    const r = ctx.store.get(C, fiche); if (!r) return;
+    $("#dsDlg").close();
+    D = { ...blank(), ...r }; delete D.owner; fill(); render(); showSub("form"); window.scrollTo(0, 0);
   }
 }
