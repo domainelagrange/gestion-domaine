@@ -90,7 +90,7 @@ export const store = {
   /* ---------- Connexion (mode partagé) ---------- */
   async signIn(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; },
   async signUp(email, password, name) {
-    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { name } } });
+    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: location.origin + location.pathname } });
     if (error) throw error; return data;
   },
   async signOut() { if (sb) await sb.auth.signOut(); location.reload(); },
