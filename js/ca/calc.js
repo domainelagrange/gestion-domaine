@@ -1,0 +1,261 @@
+/*
+  Calculs du chiffre d'affaires : mêmes règles que le classeur « CA automatisé ».
+  Module sans dépendance au navigateur (testable avec Node).
+
+  Une réservation (collection « sejours », id = N° de réservation eviivo) :
+    champs de l'export : ent, etab, nomCh, ch, client, arr, dep, ad, enf, canal, statut, montant, resaLe,
+                         refAchat, ical, fcb (frais de carte Booking lus dans les notes), com (commission du rapport OTA)
+    m  : corrections saisies dans l'appli (jamais écrasées par un import)
+    ct : suivi du contrat (gîtes)
+    fx : chiffres figés (réservations reprises des anciens tableaux, avant eviivo)
+*/
+
+export const DEF_PARAMS = {
+  tva: 0.10, tvaSpa: 0.20,
+  debutEviivo: "2025-01-01",
+  taxe: {
+    2025: { grange: 2.42, inspiration: 0.88, onirique: 2.42 },
+    2026: { grange: 2.42, inspiration: 0.88, onirique: 2.42 }
+  },
+  ents: [
+    { id: "grange", nom: "La Grange", gite: true, ouverture: "2019-06-06" },
+    { id: "inspiration", nom: "L'Inspiration", gite: false, chambres: [
+      { id: "Auto", nom: "Automobile", ouverture: "2023-06-01" },
+      { id: "Train", nom: "Train", ouverture: "2023-06-01" },
+      { id: "Textile", nom: "Textile", ouverture: "2023-06-01" },
+      { id: "Jouet", nom: "Jouet", ouverture: "2026-12-01" }] },
+    { id: "onirique", nom: "L'Onirique", gite: true, ouverture: "2026-12-01" }
+  ],
+  etabs: {}        // nom d'établissement eviivo -> id de logement, quand il n'est pas reconnu tout seul
+};
+
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+export function mergeParams(over) {
+  const out = structuredClone(DEF_PARAMS);
+  for (const k in over || {}) {
+    if (k === "taxe") { for (const y in over.taxe) out.taxe[y] = { ...(out.taxe[y] || {}), ...over.taxe[y] }; }
+    else out[k] = isObj(out[k]) && isObj(over[k]) ? { ...out[k], ...over[k] } : over[k];
+  }
+  return out;
+}
+
+/* ---------- lecture des valeurs ---------- */
+const MOIS_FR = { janv: 1, jan: 1, fevr: 2, fev: 2, feb: 2, mars: 3, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, juin: 6, jun: 6, juil: 7, jul: 7, aout: 8, aug: 8, sept: 9, sep: 9, oct: 10, nov: 11, dec: 12 };
+export const strip = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const p2 = n => String(n).padStart(2, "0");
+export function parseDate(v) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date) return isNaN(v) ? null : `${v.getFullYear()}-${p2(v.getMonth() + 1)}-${p2(v.getDate())}`;
+  if (typeof v === "number") { // numéro de série Excel
+    if (v < 20000 || v > 80000) return null;
+    const d = new Date(Math.round((v - 25569) * 864e5)); return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${p2(m[2])}-${p2(m[3])}`;
+  m = s.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})/); if (m) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${p2(m[2])}-${p2(m[1])}`;
+  m = strip(s).match(/^(\d{1,2})[- ]([a-z]+)\.?[- ](\d{4})/);
+  if (m) { const mo = MOIS_FR[m[2].slice(0, 4)] || MOIS_FR[m[2].slice(0, 3)]; if (mo) return `${m[3]}-${p2(mo)}-${p2(m[1])}`; }
+  return null;
+}
+export function parseDateTime(v) {
+  if (v instanceof Date && !isNaN(v)) return `${parseDate(v)}T${p2(v.getHours())}:${p2(v.getMinutes())}:${p2(v.getSeconds())}`;
+  if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 864e5)); return isNaN(d) ? null : d.toISOString().slice(0, 19); }
+  const s = String(v ?? "").trim(), d = parseDate(s); if (!d) return null;
+  const t = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return t ? `${d}T${p2(t[1])}:${t[2]}:${t[3] || "00"}` : d + "T00:00:00";
+}
+export function parseNum(v) {
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  let s = String(v).replace(/[\s €]/g, "");
+  if (!s) return null;
+  if (s.includes(",") && s.includes(".")) s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else s = s.replace(",", ".");
+  const x = parseFloat(s); return isNaN(x) ? null : x;
+}
+export const r2 = x => Math.round((x + (x >= 0 ? 1e-9 : -1e-9)) * 100) / 100;
+
+/* ---------- logements, chambres, canaux ---------- */
+export function entDe(etab, P) {
+  const map = P?.etabs || {}; if (map[etab]) return map[etab];
+  const s = strip(etab);
+  if (!s) return null;
+  if (s.includes("onirique")) return "onirique";
+  if (s.includes("chambre") || s.includes("inspiration")) return "inspiration";
+  if (s.includes("grange")) return "grange";
+  return null;
+}
+export function chambreDe(nomCh) {
+  const s = strip(nomCh);
+  if (s.includes("automobile")) return "Auto";
+  if (s.includes("train")) return "Train";
+  if (s.includes("textile")) return "Textile";
+  if (s.includes("jouet")) return "Jouet";
+  if (s.includes("inspiration") && !s.includes("chambre")) return "Gite"; // gîte entier L'Inspiration
+  return "";
+}
+export function normCanal(src) {
+  const s = String(src ?? "").trim();
+  if (s === "My Web") return "Site web";
+  if (s === "") return "Direct";
+  if (s === "Booking.com") return "Booking";
+  if (s === "ical1") return "Autre";
+  return s;
+}
+export const CANAUX = ["Site web", "Direct", "Airbnb", "Booking", "Vrbo", "Agoda", "Hotels.com", "Autre"];
+export const fraisBookingDesNotes = notes => {
+  const m = String(notes ?? "").replace(/[\r\n]/g, " ").match(/Payment charge is EUR ([\d.,]+)/);
+  if (!m) return 0; const x = parseNum(m[1]); return x == null ? 0 : r2(x);
+};
+
+/* ---------- calcul d'une réservation ---------- */
+export const nuitsDe = s => (s.arr && s.dep) ? Math.max(0, Math.round((Date.parse(s.dep) - Date.parse(s.arr)) / 864e5)) : 0;
+export function tauxTaxe(P, year, ent) {
+  const ys = Object.keys(P.taxe || {}).map(Number).filter(y => y <= year).sort((a, b) => b - a);
+  for (const y of ys) { const v = P.taxe[y]?.[ent]; if (v != null && v !== "") return Number(v) || 0; }
+  return 0;
+}
+const num0 = v => { const x = parseNum(v); return x == null ? 0 : x; };
+const has = v => v != null && v !== "" && parseNum(v) != null;
+export function moisComptable(arr, dep) {
+  if (!arr) return null;
+  let last = dep ? new Date(Date.parse(dep) - 864e5).toISOString().slice(0, 10) : arr;
+  if (last < arr) last = arr;
+  return last.slice(0, 4) !== arr.slice(0, 4) ? arr.slice(0, 7) : last.slice(0, 7);
+}
+
+/* Renvoie le détail chiffré d'une réservation (montants en €) */
+export function calc(s, P) {
+  const m = s.m || {};
+  if (s.fx) { // réservation reprise d'un ancien tableau : chiffres figés
+    const f = s.fx, ad = has(m.ad) ? num0(m.ad) : num0(s.ad), enf = has(m.enf) ? num0(m.enf) : num0(s.enf), nuits = nuitsDe(s) || num0(f.nuits);
+    return { type: f.type || "Séjour", montant: num0(f.montant), fraisSite: num0(f.fraisSite), fraisCarte: num0(f.fraisCarte), taxe: num0(f.taxe), tva: num0(f.tva),
+      net: num0(f.net), mois: m.mois || f.mois, nuits, pers: num0(f.pers) || ad + enf, nuitees: num0(f.nuitees) || (ad + enf) * nuits, carte: 0, fige: true };
+  }
+  const montant = r2(num0(s.montant) + num0(m.ajust));
+  const statut = s.statut || "";
+  const type = statut === "Confirmée" ? "Séjour" : statut === "Annulée" && montant > 0 ? "Pénalité" : statut === "Annulée" && montant < 0 ? "Correction" : "Annulée";
+  const nuits = nuitsDe(s);
+  const ad = has(m.ad) ? num0(m.ad) : num0(s.ad), enf = has(m.enf) ? num0(m.enf) : num0(s.enf);
+  const pers = has(m.pers) ? num0(m.pers) : ad + enf;
+  const fraisSite = has(m.fraisSite) ? num0(m.fraisSite) : num0(s.com);
+  const fraisCarte = r2((montant === 0 ? 0 : num0(s.fcb)) + num0(m.fraisCarte));
+  const taxe = has(m.taxe) ? num0(m.taxe) : (type === "Séjour" ? ad * nuits * tauxTaxe(P, +String(s.arr).slice(0, 4), s.ent) : 0);
+  const tva = has(m.tva) ? num0(m.tva) : r2((montant - taxe) * P.tva / (1 + P.tva));
+  const net = r2(montant - fraisSite - fraisCarte - taxe - tva);
+  return { type, montant, fraisSite, fraisCarte, taxe: r2(taxe), tva, net, mois: m.mois || moisComptable(s.arr, s.dep), nuits, pers, nuitees: pers * nuits };
+}
+
+/* Paiements par carte d'une réservation et état du pointage */
+export function carteInfo(s, paiementsParResa) {
+  const ps = paiementsParResa.get(s.id) || [];
+  const carte = r2(ps.reduce((t, p) => t + (Number(p.carte) || 0), 0));
+  const type = (ps.find(p => p.typeCarte) || {}).typeCarte || "";
+  const v = s.m?.verif;
+  const aVerifier = carte > 0 && (v == null || v === "" || (v !== "x" && Math.abs(num0(v) - carte) > 0.005));
+  return { carte, type, aVerifier, paiements: ps };
+}
+export function indexPaiements(paiements) {
+  const map = new Map();
+  for (const p of paiements) { if (!p.resa) continue; if (!map.has(p.resa)) map.set(p.resa, []); map.get(p.resa).push(p); }
+  for (const l of map.values()) l.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return map;
+}
+
+/* ---------- agrégats mensuels ---------- */
+const zero = () => ({ net: 0, montant: 0, n: 0, nuits: 0, nuitees: 0, fraisSite: 0, fraisCarte: 0, taxe: 0, tva: 0, pers: 0 });
+/* Retourne { [ent]: [13 lignes] } pour l'année : index 0..11 = mois, 12 = pénalités d'annulation */
+export function parMois(sejours, P, year) {
+  const out = {}; const Y = String(year);
+  for (const e of P.ents) out[e.id] = Array.from({ length: 13 }, zero);
+  for (const s of sejours) {
+    if (!out[s.ent]) continue;
+    const c = calc(s, P);
+    if (!c.mois || c.mois.slice(0, 4) !== Y || c.type === "Annulée") continue;
+    const i = c.type === "Pénalité" ? 12 : +c.mois.slice(5, 7) - 1, row = out[s.ent][i];
+    row.net += c.net; row.montant += c.montant; row.fraisSite += c.fraisSite; row.fraisCarte += c.fraisCarte; row.taxe += c.taxe; row.tva += c.tva;
+    if (c.type !== "Correction") { row.n++; }
+    if (c.type === "Séjour") { row.nuits += c.nuits; row.nuitees += c.nuitees; row.pers += c.pers; }
+  }
+  for (const e in out) out[e].forEach(r => { for (const k in r) r[k] = r2(r[k]); });
+  return out;
+}
+
+/* Sources des réservations (séjours rangés dans leur mois comptable) */
+export function parCanal(sejours, P, year) {
+  const Y = String(year), out = {};
+  for (const s of sejours) {
+    const c = calc(s, P); if (c.type !== "Séjour" || !c.mois || c.mois.slice(0, 4) !== Y) continue;
+    const k = s.canal || "Direct"; out[k] ??= {}; out[k][s.ent] ??= { n: 0, net: 0 };
+    out[k][s.ent].n++; out[k][s.ent].net += c.net;
+  }
+  return out;
+}
+
+/* ---------- remplissage ---------- */
+const daysIn = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+function overlap(arr, dep, y, m) {
+  const a = Date.UTC(y, m, 1), b = Date.UTC(y, m + 1, 1);
+  const s = Math.max(Date.parse(arr), a), e = Math.min(Date.parse(dep), b);
+  return Math.max(0, Math.round((e - s) / 864e5));
+}
+function joursOuverts(ouv, y, m) {
+  const n = daysIn(y, m); if (!ouv) return n;
+  const first = `${y}-${p2(m + 1)}-01`, last = `${y}-${p2(m + 1)}-${p2(n)}`;
+  if (ouv > last) return 0; if (ouv <= first) return n;
+  return n - (+ouv.slice(8, 10)) + 1;
+}
+/* Nuits occupées et taux par mois : { grange:{nuits[12],taux[12]}, onirique:…, Auto:…, Train:…, …, chambres:{taux[12]} } */
+export function remplissage(sejours, P, year) {
+  const out = {}, units = [];
+  for (const e of P.ents) {
+    if (e.chambres) e.chambres.forEach(c => units.push({ key: c.id, ent: e.id, ouv: c.ouverture, room: true }));
+    else units.push({ key: e.id, ent: e.id, ouv: e.ouverture });
+  }
+  units.forEach(u => out[u.key] = { nuits: Array(12).fill(0), jours: Array(12).fill(0), taux: Array(12).fill(null) });
+  const valid = sejours.filter(s => !s.fx && s.arr && s.dep && s.statut === "Confirmée" || s.fx && s.arr && s.dep && (s.fx.type || "Séjour") === "Séjour");
+  for (let m = 0; m < 12; m++) {
+    for (const u of units) out[u.key].jours[m] = joursOuverts(u.ouv, year, m);
+    for (const s of valid) {
+      const n = overlap(s.arr, s.dep, year, m); if (!n) continue;
+      if (s.ent === "inspiration") {
+        const targets = s.ch === "Gite" ? units.filter(u => u.room) : units.filter(u => u.key === s.ch);
+        targets.forEach(u => out[u.key].nuits[m] += n);
+      } else if (out[s.ent]) out[s.ent].nuits[m] += n;
+    }
+  }
+  const rooms = units.filter(u => u.room);
+  out.chambres = { nuits: Array(12).fill(0), jours: Array(12).fill(0), taux: Array(12).fill(null) };
+  for (let m = 0; m < 12; m++) {
+    for (const u of units) { const o = out[u.key]; if (u.room && !o.jours[m]) o.nuits[m] = 0; else if (o.jours[m]) o.nuits[m] = Math.min(o.nuits[m], o.jours[m]); o.taux[m] = o.jours[m] ? o.nuits[m] / o.jours[m] : null; }
+    rooms.forEach(u => { out.chambres.nuits[m] += out[u.key].nuits[m]; out.chambres.jours[m] += out[u.key].jours[m]; });
+    out.chambres.taux[m] = out.chambres.jours[m] ? out.chambres.nuits[m] / out.chambres.jours[m] : null;
+  }
+  return out;
+}
+
+/* ---------- spa (Day Spa de l'appli) ---------- */
+export function spaParMois(dayspa, P, year) {
+  const rows = Array(12).fill(0), Y = String(year);
+  for (const r of dayspa) {
+    if (r.statut === "annule" || !(r.date || "").startsWith(Y)) continue;
+    rows[+r.date.slice(5, 7) - 1] += ((Number(r.total) || 0) - (Number(r.partBon) || 0)) / (1 + P.tvaSpa);
+  }
+  return rows.map(r2);
+}
+export function bonsParMois(bons, year) {
+  const rows = Array(12).fill(0), Y = String(year);
+  for (const b of bons) {
+    if (b.statut === "annule" || b.paiement === "Offert" || !(b.achatLe || "").startsWith(Y)) continue;
+    rows[+b.achatLe.slice(5, 7) - 1] += Number(b.prix ?? b.montant) || 0;
+  }
+  return rows.map(r2);
+}
+/* Mode de paiement d'un Day Spa d'après le texte saisi : renvoie "especes" | "cheque" | "ancv" | "autre" | "mixte" */
+export function modeSpa(txt) {
+  const s = strip(txt); if (!s || s === "—") return "autre";
+  const e = /espece/.test(s), c = /cheque/.test(s) && !/ancv/.test(s), a = /ancv/.test(s), other = /cb|sum ?up|carte|virement|bon|site|lien/.test(s);
+  const n = [e, c, a, other].filter(Boolean).length;
+  if (n > 1) return "mixte";
+  return e ? "especes" : c ? "cheque" : a ? "ancv" : "autre";
+}

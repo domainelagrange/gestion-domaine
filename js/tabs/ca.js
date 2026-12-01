@@ -1,51 +1,528 @@
-/* Onglet Chiffre d'affaires.
-   Pour l'instant : ce que l'appli sait déjà calculer seule (bons cadeaux vendus, Day Spa).
-   À compléter avec le tableur Excel actuel d'Amaury (hébergements, boutique, etc.). */
-import { $, esc, eur, pad } from "../util.js";
+/* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, contrats, caisse.
+   Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
+import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
+import { calc, carteInfo, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
+import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
+import { estClasseur, lireClasseur } from "../ca/classeur.js";
+import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
+export { caParMois };
 
-const GRANGE = f => f === "detente" || f === "privilege";
-const MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
-let ctx, root, year = new Date().getFullYear();
-
-export function caParMois(store, y) {
-  const rows = MOIS.map(() => ({ bons: 0, dayspa: 0 }));
-  store.list("bons").forEach(b => {
-    if (b.statut === "annule" || b.paiement === "Offert" || !(b.achatLe || "").startsWith(String(y))) return;
-    rows[+b.achatLe.slice(5, 7) - 1].bons += Number(b.prix ?? b.montant) || 0;
-  });
-  store.list("dayspa").forEach(r => {
-    if (r.statut === "annule" || !(r.date || "").startsWith(String(y))) return;
-    rows[+r.date.slice(5, 7) - 1].dayspa += (Number(r.total) || 0) - (Number(r.partBon) || 0); // la part payée par un bon cadeau est déjà comptée à la vente du bon
-  });
-  return rows;
-}
+const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const MC = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["remp", "Remplissage"], ["contrats", "Contrats"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
+const pct = x => x == null || !isFinite(x) ? "—" : Math.round(x * 100) + " %";
+const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10).toLocaleString("fr-FR") + " %";
+const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
+const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
+let ctx, root, st, P;
 
 export default {
   mount(el, c) {
     ctx = c; root = el;
+    const y = new Date().getFullYear();
+    st = { vue: "tdb", year: y, ent: "grange", resYear: String(y), q: "", filtre: "tout", sort: ["arr", 1], ctFiltre: "avenir", detEnt: "grange", imp: null, editing: null };
     el.innerHTML = `
-      <div class="page-head"><div><h1>Chiffre d'affaires</h1><p class="sub">Calculé automatiquement à partir des autres onglets.</p></div>
-        <div class="mnav"><button class="iconbtn" data-y="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-y="1" aria-label="Année suivante">›</button></div></div>
-      <div class="note info">Cet onglet sera complété avec ton tableur Excel actuel (hébergements, boutique, autres recettes). Envoie-le quand tu peux : on reprendra ses colonnes et ses calculs ici.</div>
-      <div class="kpis" id="caK"></div>
-      <div id="caT"></div>
-      <p class="muted small">Bons cadeaux : comptés au mois de la vente, au prix payé (hors bons offerts et annulés). Day Spa : comptés au mois de la venue, au montant de la réservation (hors annulations), sans la part réglée par un bon cadeau de l'appli, déjà comptée à la vente du bon.</p>`;
-    el.addEventListener("click", e => { const b = e.target.closest("[data-y]"); if (b) { year += +b.dataset.y; draw(); } });
+      <div class="page-head"><div><h1>Chiffre d'affaires</h1><p class="sub">Hébergements (exports eviivo), Day Spa et bons cadeaux de l'appli.</p></div>
+        <div class="mnav" id="caNav"><button class="iconbtn" data-act="y" data-d="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-act="y" data-d="1" aria-label="Année suivante">›</button></div></div>
+      <div class="subtabs" id="caTabs">${VUES.map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
+      <div id="caV" style="margin-top:18px"></div>
+      <dialog id="caDlg"></dialog>`;
+    el.addEventListener("click", onClick);
+    el.addEventListener("change", onChange);
+    el.addEventListener("input", onInput);
+    el.addEventListener("dragover", e => { if (st.vue === "import") { e.preventDefault(); $("#dz")?.classList.add("on"); } });
+    el.addEventListener("dragleave", e => { if (e.target.id === "dz") e.target.classList.remove("on"); });
+    el.addEventListener("drop", e => { if (st.vue !== "import") return; e.preventDefault(); $("#dz")?.classList.remove("on"); lireFichiers([...e.dataTransfer.files]); });
   },
-  update() { draw(); }
+  update(cols) {
+    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons"].some(c => cols.has(c))) return;
+    if ($("#caDlg")?.open && st.editing) return; // ne pas redessiner pendant une saisie
+    draw();
+  }
 };
 
+/* ---------- rendu ---------- */
 function draw() {
-  if (!$("#caT")) return;
-  $("#caY").textContent = year;
-  const rows = caParMois(ctx.store, year), tot = rows.reduce((s, r) => ({ bons: s.bons + r.bons, dayspa: s.dayspa + r.dayspa }), { bons: 0, dayspa: 0 });
-  const now = new Date(), m = now.getFullYear() === year ? now.getMonth() : 11;
-  $("#caK").innerHTML = `
-    <div class="kpi"><span class="l">Total ${year}</span><span class="v num">${eur(tot.bons + tot.dayspa)}</span><span class="s">sources suivies dans l'appli</span></div>
-    <div class="kpi"><span class="l">${MOIS[m]} ${year}</span><span class="v num">${eur(rows[m].bons + rows[m].dayspa)}</span><span class="s">mois ${now.getFullYear() === year ? "en cours" : ""}</span></div>
-    <div class="kpi"><span class="l">Bons cadeaux</span><span class="v num">${eur(tot.bons)}</span></div>
-    <div class="kpi"><span class="l">Day Spa</span><span class="v num">${eur(tot.dayspa)}</span></div>`;
-  $("#caT").innerHTML = `<div class="tablewrap"><table class="t"><thead><tr><th>Mois</th><th class="r">Bons cadeaux</th><th class="r">Day Spa</th><th class="r">Total</th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr><td>${MOIS[i]}</td><td class="r num">${eur(r.bons)}</td><td class="r num">${eur(r.dayspa)}</td><td class="r num"><b>${eur(r.bons + r.dayspa)}</b></td></tr>`).join("")}
-    </tbody><tfoot><tr><td>Total</td><td class="r num">${eur(tot.bons)}</td><td class="r num">${eur(tot.dayspa)}</td><td class="r num">${eur(tot.bons + tot.dayspa)}</td></tr></tfoot></table></div>`;
+  if (!$("#caV")) return;
+  P = params(ctx.store);
+  $("#caY").textContent = st.year;
+  $("#caNav").hidden = !["tdb", "remp", "caisse"].includes(st.vue);
+  root.querySelectorAll("#caTabs button").forEach(b => b.setAttribute("aria-current", b.dataset.k === st.vue ? "page" : "false"));
+  ({ tdb: drawTdb, resas: drawResas, remp: drawRemp, contrats: drawContrats, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
+}
+const sejours = () => ctx.store.list(COL_SEJ);
+const entNom = id => P.ents.find(e => e.id === id)?.nom || id;
+const entsActifs = year => P.ents.filter(e => {
+  const ouv = e.ouverture || (e.chambres || []).map(c => c.ouverture).sort()[0] || "";
+  return !ouv || ouv.slice(0, 4) <= String(year);
+});
+const chNom = ch => ch === "Gite" ? "Gîte entier" : (P.ents.find(e => e.id === "inspiration")?.chambres || []).find(c => c.id === ch)?.nom || ch || "";
+
+/* ===== Tableau de bord ===== */
+function drawTdb() {
+  const y = st.year, T = totauxAnnee(ctx.store, y, P), N1 = totauxAnnee(ctx.store, y - 1, P), O = objectifs(ctx.store)[y] || {};
+  const ents = entsActifs(y).filter(e => e.id !== "onirique" || T.mois.some(m => m.ents.onirique));
+  const now = new Date(), ecoules = y < now.getFullYear() ? 12 : y === now.getFullYear() ? now.getMonth() + 1 : 0;
+  const tot = r2(sum(T.mois.map(m => m.total))), totN1 = r2(sum(N1.mois.map(m => m.total)));
+  const aDate = r2(sum(T.mois.slice(0, ecoules).map(m => m.total))), aDateN1 = r2(sum(N1.mois.slice(0, ecoules).map(m => m.total)));
+  const prev = Number(O.prev) || 0;
+  const hasBons = T.mois.some(m => m.bons) || N1.mois.some(m => m.bons);
+  const srcNote = Object.entries(T.src).filter(([, v]) => v === "historique").map(([k]) => k === "spa" ? "Day Spa" : entNom(k));
+  let h = `<div class="kpis">
+    <div class="kpi"><span class="l">CA net ${y}</span><span class="v num">${eur0(tot)}</span><span class="s">${prev ? `${pct(tot / prev)} du prévisionnel (${eur0(prev)})` : "pas de prévisionnel saisi"}</span></div>
+    <div class="kpi"><span class="l">${ecoules && ecoules < 12 ? `Janvier à ${MOIS[ecoules - 1].toLowerCase()}` : "Sur l'année"}</span><span class="v num">${eur0(ecoules < 12 ? aDate : tot)}</span><span class="s">${(ecoules < 12 ? aDateN1 : totN1) ? `${(ecoules < 12 ? aDate - aDateN1 : tot - totN1) >= 0 ? "+" : ""}${eur0((ecoules < 12 ? aDate - aDateN1 : tot - totN1))} par rapport à ${y - 1}` : `pas de chiffres ${y - 1}`}</span></div>
+    <div class="kpi"><span class="l">Moyenne mensuelle</span><span class="v num">${ecoules ? eur0(aDate / ecoules) : "—"}</span><span class="s">${ecoules ? `sur ${ecoules} mois écoulé${ecoules > 1 ? "s" : ""}` : "année à venir"}</span></div>
+    <div class="kpi"><span class="l">Pénalités d'annulation</span><span class="v num">${eur0(T.mois[12].total)}</span><span class="s">comptées à part, sur l'année</span></div></div>
+    ${srcNote.length ? `<p class="note info">${esc(srcNote.join(", "))} : chiffres mensuels repris des anciens tableaux pour ${y}.</p>` : ""}
+    <div class="tablewrap card" style="padding:0;margin-top:14px"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}<th class="r">Day Spa HT</th>${hasBons ? `<th class="r">Bons cadeaux</th>` : ""}<th class="r">Total</th><th class="r">${y - 1}</th><th class="r">Écart</th><th class="r">Objectif</th><th class="r">Reste à faire</th></tr></thead><tbody>`;
+  const ligne = (lbl, m, n1, obj, cls = "") => `<tr class="${cls}"><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(m.ents[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(m.spa)}</td>${hasBons ? `<td class="r num">${eur(m.bons)}</td>` : ""}<td class="r num"><b>${eur(m.total)}</b></td><td class="r num muted">${eur(n1)}</td><td class="r num" style="color:${m.total - n1 >= 0 ? "var(--ok)" : "var(--danger)"}">${m.total - n1 >= 0 ? "+" : ""}${eur(m.total - n1)}</td><td class="r num">${obj ? eur0(obj) : "—"}</td><td class="r num">${obj ? (m.total >= obj ? `<span class="pill ok">atteint</span>` : eur0(obj - m.total)) : "—"}</td></tr>`;
+  T.mois.slice(0, 12).forEach((m, i) => h += ligne(MOIS[i], m, N1.mois[i].total, Number(O.obj?.[i]) || 0));
+  h += ligne("Pénalités d'annulation", T.mois[12], N1.mois[12].total, 0, "muted");
+  const totRow = { ents: Object.fromEntries(ents.map(e => [e.id, sum(T.mois.map(m => m.ents[e.id]))])), spa: sum(T.mois.map(m => m.spa)), bons: sum(T.mois.map(m => m.bons)), total: tot };
+  const objT = sum(O.obj || []);
+  h += `</tbody><tfoot>${ligne("Total", totRow, totN1, objT).replace(/<tr class="">/, "<tr>")}</tfoot></table></div>
+    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20), sans la part réglée par un bon cadeau. Bons cadeaux : au mois de la vente, au prix payé.</p>`;
+  /* détail par logement */
+  const de = P.ents.find(e => e.id === st.detEnt) || P.ents[0], D = T.detail[de.id], D1 = N1.detail[de.id];
+  h += `<section class="sec" style="margin-top:22px"><div class="sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Détail par logement</h2>
+    <div class="seg">${P.ents.map(e => `<button data-act="detEnt" data-k="${e.id}" aria-pressed="${e.id === de.id}">${esc(e.nom)}</button>`).join("")}</div></div>
+    ${T.src[de.id] === "historique" ? `<p class="note info">Pour ${y}, seuls les totaux mensuels de ${esc(de.nom)} sont connus (anciens tableaux).</p>` : ""}
+    <div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th><th class="r">Résas</th><th class="r">Nuits</th><th class="r">Nuitées</th><th class="r">Facturé</th><th class="r">Commissions</th><th class="r">Frais carte</th><th class="r">Taxe séjour</th><th class="r">TVA</th><th class="r">Net</th><th class="r">% charges</th><th class="r">Net / nuit</th><th class="r">Net ${y - 1}</th></tr></thead><tbody>`;
+  const dl = (lbl, r, n1) => `<tr><td>${lbl}</td><td class="r num">${r.n || ""}</td><td class="r num">${r.nuits || ""}</td><td class="r num">${r.nuitees || ""}</td><td class="r num">${eur(r.montant)}</td><td class="r num">${eur(r.fraisSite)}</td><td class="r num">${eur(r.fraisCarte)}</td><td class="r num">${eur(r.taxe)}</td><td class="r num">${eur(r.tva)}</td><td class="r num"><b>${eur(r.net)}</b></td><td class="r num">${r.montant ? pct(1 - r.net / r.montant) : "—"}</td><td class="r num">${r.nuits ? eur(r.net / r.nuits) : "—"}</td><td class="r num muted">${eur(n1)}</td></tr>`;
+  D.slice(0, 12).forEach((r, i) => h += dl(MOIS[i], r, D1[i].net));
+  h += dl("Pénalités", D[12], D1[12].net);
+  const DT = D.reduce((a, r) => { for (const k in r) a[k] = (a[k] || 0) + r[k]; return a; }, {});
+  h += `</tbody><tfoot>${dl("Total", DT, sum(D1.map(r => r.net)))}</tfoot></table></div></section>`;
+  /* sources */
+  const pc = parCanal(sejours(), P, y), keys = [...new Set([...CANAUX, ...Object.keys(pc)])].filter(k => pc[k]);
+  if (keys.length) {
+    const es = ents.filter(e => keys.some(k => pc[k][e.id]));
+    const totE = Object.fromEntries(es.map(e => [e.id, keys.reduce((a, k) => ({ n: a.n + (pc[k][e.id]?.n || 0), net: a.net + (pc[k][e.id]?.net || 0) }), { n: 0, net: 0 })]));
+    const gN = sum(Object.values(totE).map(t => t.n)), gNet = sum(Object.values(totE).map(t => t.net));
+    h += `<section class="sec" style="margin-top:22px"><h2>Sources des réservations</h2><div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Source</th>${es.map(e => `<th class="r">${esc(e.nom)}<br>séjours</th><th class="r">net</th>`).join("")}<th class="r">Total<br>séjours</th><th class="r">%</th><th class="r">net</th><th class="r">% du net</th></tr></thead><tbody>
+      ${keys.map(k => { const n = sum(es.map(e => pc[k][e.id]?.n)), net = sum(es.map(e => pc[k][e.id]?.net)); return `<tr><td>${esc(k)}</td>${es.map(e => `<td class="r num">${pc[k][e.id]?.n || ""}</td><td class="r num">${pc[k][e.id] ? eur0(pc[k][e.id].net) : ""}</td>`).join("")}<td class="r num">${n}</td><td class="r num">${pct(n / gN)}</td><td class="r num">${eur0(net)}</td><td class="r num">${pct(net / gNet)}</td></tr>`; }).join("")}
+      </tbody><tfoot><tr><td>Total</td>${es.map(e => `<td class="r num">${totE[e.id].n}</td><td class="r num">${eur0(totE[e.id].net)}</td>`).join("")}<td class="r num">${gN}</td><td class="r num">100 %</td><td class="r num">${eur0(gNet)}</td><td class="r num">100 %</td></tr></tfoot></table></div></section>`;
+  }
+  $("#caV").innerHTML = h;
+}
+
+/* ===== Réservations ===== */
+const SORTS = { arr: s => s.arr || "", client: s => (s.client || "").toLowerCase(), montant: s => s._c.montant, net: s => s._c.net, canal: s => s.canal || "", nuits: s => s._c.nuits };
+function listeResas() {
+  const idx = indexPaiements(ctx.store.list(COL_PAY)), q = st.q.trim().toLowerCase();
+  let L = sejours().filter(s => s.ent === st.ent && !s.ical);
+  if (st.resYear !== "tout") L = L.filter(s => (s.arr || "").startsWith(st.resYear) || (calc(s, P).mois || "").startsWith(st.resYear));
+  L.forEach(s => { s._c = calc(s, P); s._k = carteInfo(s, idx); });
+  if (q) L = L.filter(s => [s.client, s.id, s.canal, s.m?.comment, chNom(s.ch)].some(v => String(v || "").toLowerCase().includes(q)));
+  if (st.filtre === "averifier") L = L.filter(s => s._k.aVerifier);
+  else if (st.filtre === "annulees") L = L.filter(s => s._c.type !== "Séjour");
+  else if (st.filtre === "corrigees") L = L.filter(s => s.m && Object.keys(s.m).some(k => k !== "verif" && s.m[k] !== "" && s.m[k] != null));
+  else L = L.filter(s => s._c.type !== "Annulée");
+  const [k, d] = st.sort, f = SORTS[k] || SORTS.arr;
+  return L.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * d || (a.arr || "").localeCompare(b.arr || ""); });
+}
+function drawResas() {
+  const all = sejours(), years = [...new Set(all.filter(s => s.ent === st.ent).map(s => (s.arr || "").slice(0, 4)).filter(Boolean))].sort().reverse();
+  if (!years.includes(String(new Date().getFullYear()))) years.unshift(String(new Date().getFullYear()));
+  const L = listeResas(), idx = indexPaiements(ctx.store.list(COL_PAY));
+  const nbVerif = all.filter(s => s.ent === st.ent && !s.ical && carteInfo(s, idx).aVerifier).length;
+  const insp = st.ent === "inspiration";
+  const th = (k, l, r) => `<th class="${r ? "r " : ""}${SORTS[k] ? "sortable" : ""}" ${SORTS[k] ? `data-act="sort" data-k="${k}"` : ""}>${l}${st.sort[0] === k ? ` <span class="arr">${st.sort[1] > 0 ? "▲" : "▼"}</span>` : ""}</th>`;
+  const T = L.reduce((a, s) => { a.m += s._c.montant; a.fs += s._c.fraisSite; a.fc += s._c.fraisCarte; a.t += s._c.taxe; a.v += s._c.tva; a.n += s._c.net; a.nu += s._c.nuits; return a; }, { m: 0, fs: 0, fc: 0, t: 0, v: 0, n: 0, nu: 0 });
+  $("#caV").innerHTML = `
+    <div class="toolbar" style="margin-bottom:12px">
+      <div class="seg">${P.ents.map(e => `<button data-act="ent" data-k="${e.id}" aria-pressed="${e.id === st.ent}">${esc(e.nom)}</button>`).join("")}</div>
+      <select id="resYear" aria-label="Année" style="width:auto">${years.map(y => `<option ${y === st.resYear ? "selected" : ""}>${y}</option>`).join("")}<option value="tout" ${st.resYear === "tout" ? "selected" : ""}>Toutes les années</option></select>
+      <input type="search" id="resQ" placeholder="Client, N°, canal…" value="${esc(st.q)}">
+      <div class="seg">${[["tout", "Séjours"], ["averifier", `Carte à vérifier${nbVerif ? ` (${nbVerif})` : ""}`], ["annulees", "Annulations"], ["corrigees", "Corrigées"]].map(([k, l]) => `<button data-act="filtre" data-k="${k}" aria-pressed="${k === st.filtre}">${l}</button>`).join("")}</div>
+      <button class="btn ghost sm" data-act="exportCsv">Exporter (tableur)</button>
+    </div>
+    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr>${th("arr", "Arrivée")}<th>Départ</th>${th("nuits", "Nuits", 1)}${th("client", "Client")}${insp ? "<th>Chambre</th>" : ""}${th("canal", "Canal")}${th("montant", "Montant", 1)}<th class="r">Commission</th><th class="r">Frais carte</th><th class="r">Taxe séjour</th><th class="r">TVA</th>${th("net", "Net", 1)}<th></th></tr></thead><tbody>
+      ${L.map(s => `<tr class="click" data-act="open" data-id="${esc(s.id)}" ${s._c.type !== "Séjour" ? 'style="opacity:.75"' : ""}><td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td><td class="r num">${s._c.nuits}</td><td>${esc(s.client || "")}</td>${insp ? `<td>${esc(chNom(s.ch))}</td>` : ""}<td>${esc(s.canal || "")}</td><td class="r num">${eur(s._c.montant)}</td><td class="r num">${eur(s._c.fraisSite)}</td><td class="r num">${eur(s._c.fraisCarte)}</td><td class="r num">${eur(s._c.taxe)}</td><td class="r num">${eur(s._c.tva)}</td><td class="r num"><b>${eur(s._c.net)}</b></td>
+        <td>${s._c.type === "Pénalité" ? `<span class="pill off">Pénalité</span>` : s._c.type === "Correction" ? `<span class="pill off">Correction</span>` : s._c.type === "Annulée" ? `<span class="pill off">Annulée</span>` : ""}${s._k.aVerifier ? ` <span class="pill wait" title="Paiement par carte de ${eur(s._k.carte)} : frais à vérifier">Carte à vérifier</span>` : ""}${s.fx ? ` <span class="pill off">Ancien tableau</span>` : ""}${s.m?.comment ? ` <span title="${esc(s.m.comment)}">💬</span>` : ""}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td colspan="2">${L.length} réservation${L.length > 1 ? "s" : ""}</td><td class="r num">${T.nu}</td><td colspan="${insp ? 3 : 2}"></td><td class="r num">${eur(T.m)}</td><td class="r num">${eur(T.fs)}</td><td class="r num">${eur(T.fc)}</td><td class="r num">${eur(T.t)}</td><td class="r num">${eur(T.v)}</td><td class="r num">${eur(T.n)}</td><td></td></tr></tfoot></table></div>`
+      : `<div class="card empty">${all.some(s => s.ent === st.ent) ? "Aucune réservation ne correspond." : `Aucune réservation pour ${esc(entNom(st.ent))} pour l'instant. Elles apparaîtront après un import eviivo.`}</div>`}
+    <p class="muted small">Cliquez sur une réservation pour corriger les frais de carte, le montant, le nombre de personnes, le mois comptable…</p>`;
+}
+
+/* Fiche d'une réservation */
+function openFiche(id) {
+  const s = ctx.store.get(COL_SEJ, id); if (!s) return;
+  st.editing = id;
+  const idx = indexPaiements(ctx.store.list(COL_PAY)), k = carteInfo(s, idx), c = calc(s, P), m = s.m || {}, ct = s.ct || {};
+  const c0 = calc({ ...s, m: { ...m, taxe: null, tva: null, fraisCarte: null } }, P);
+  const gite = P.ents.find(e => e.id === s.ent)?.gite;
+  const v = x => x == null ? "" : esc(String(x));
+  const caisse = ctx.store.list(COL_PAY).filter(p => p.resa === s.id && p.caisse);
+  const pays = [...k.paiements.filter(p => p.carte), ...caisse.filter(p => !p.carte)].sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
+  const d = $("#caDlg");
+  d.innerHTML = `<form method="dialog" id="fSej">
+    <div class="dh"><h2>${esc(s.client || "Réservation")} <span class="muted small" style="font-weight:500">N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-act="close" aria-label="Fermer">✕</button></div>
+    <div class="db form">
+      <dl class="kv">
+        <dt>Logement</dt><dd>${esc(entNom(s.ent))}${s.ch ? " · " + esc(chNom(s.ch)) : ""}</dd>
+        <dt>Séjour</dt><dd>${dateShort(s.arr)} → ${dateShort(s.dep)} · ${c.nuits} nuit${c.nuits > 1 ? "s" : ""}</dd>
+        <dt>Personnes (export)</dt><dd>${s.ad || 0} adulte${s.ad > 1 ? "s" : ""}${s.enf ? `, ${s.enf} enfant${s.enf > 1 ? "s" : ""}` : ""}</dd>
+        <dt>Canal · statut</dt><dd>${esc(s.canal || "")} · ${esc(s.statut || (s.fx ? "Ancien tableau" : ""))}${s.resaLe ? ` · réservé le ${dateShort(s.resaLe)}` : ""}</dd>
+        ${s.fx ? "" : `<dt>Montant (export)</dt><dd class="num">${eur(s.montant)}${s.com != null ? ` · commission OTA ${eur(s.com)}` : ""}${s.fcb ? ` · frais carte Booking ${eur(s.fcb)}` : ""}</dd>`}
+      </dl>
+      ${s.fx ? `<p class="note info">Réservation reprise des anciens tableaux : ses montants sont figés.</p>` : `
+      <h3 style="margin:6px 0 0">Corrections <span class="muted small" style="font-weight:500">(laisser vide = valeur de l'export)</span></h3>
+      <div class="grid3">
+        <label class="f">Montant facturé<input type="text" inputmode="decimal" id="fxMontant" value="${m.ajust ? v(r2((Number(s.montant) || 0) + (Number(m.ajust) || 0))) : ""}" placeholder="${v(s.montant)}"></label>
+        <label class="f">Adultes<input type="number" min="0" id="fxAd" value="${v(m.ad)}" placeholder="${v(s.ad)}"></label>
+        <label class="f">Enfants<input type="number" min="0" id="fxEnf" value="${v(m.enf)}" placeholder="${v(s.enf)}"></label>
+        <label class="f">Commission / frais de site<input type="text" inputmode="decimal" id="fxSite" value="${v(m.fraisSite)}" placeholder="${v(s.com ?? 0)}"></label>
+        <label class="f">Frais de carte${s.fcb ? " en plus de Booking" : ""}<input type="text" inputmode="decimal" id="fxCarte" value="${v(m.fraisCarte)}" placeholder="0"></label>
+        <label class="f">Mois comptable<input type="month" id="fxMois" value="${v(m.mois)}" placeholder="${v(moisComptable(s.arr, s.dep))}"></label>
+        <label class="f">Taxe de séjour<input type="text" inputmode="decimal" id="fxTaxe" value="${v(m.taxe)}" placeholder="${v(c0.taxe)}"></label>
+        <label class="f">TVA<input type="text" inputmode="decimal" id="fxTva" value="${v(m.tva)}" placeholder="${v(c0.tva)}"></label>
+        ${m.pers != null && m.pers !== "" ? `<label class="f">Personnes (stats)<input type="number" min="0" id="fxPers" value="${v(m.pers)}"></label>` : ""}
+      </div>
+      <div class="card" style="background:var(--sunk);padding:12px 14px" id="fxCalc"></div>
+      ${pays.length ? `<h3 style="margin:6px 0 0">Paiements reçus</h3><div class="tablewrap"><table class="t"><tbody>${pays.map(p => `<tr><td>${dateShort(p.date)}</td><td>${esc(p.meth)}${p.typeCarte ? ` · ${esc(p.typeCarte)}` : ""}</td><td class="muted">${esc(p.desc || "")}</td><td class="r num">${eur(p.carte || p.caisse)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>` : ""}`}
+      ${gite ? `<h3 style="margin:6px 0 0">Contrat</h3><div class="chips" style="display:flex;gap:14px;flex-wrap:wrap">
+        ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>` : ""}
+      <label class="f">Commentaire<input type="text" id="fxCom" maxlength="300" value="${v(m.comment)}"></label>
+    </div>
+    <div class="df">${s.m && !s.fx ? `<button class="btn ghost" type="button" data-act="resetM" style="margin-right:auto">Revenir aux valeurs de l'export</button>` : ""}<button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
+  </form>`;
+  $("#fSej").addEventListener("submit", e => { e.preventDefault(); saveFiche(); });
+  $("#fSej").addEventListener("input", () => recalcFiche());
+  recalcFiche();
+  d.showModal();
+  d.addEventListener("close", () => { st.editing = null; draw(); }, { once: true });
+}
+function lireFiche(s) {
+  const m = { ...(s.m || {}) }, val = id => $("#" + id)?.value.trim() ?? "";
+  if (!s.fx) {
+    const mt = parseNum(val("fxMontant")); m.ajust = mt == null ? null : r2(mt - (Number(s.montant) || 0));
+    for (const [k, id] of [["ad", "fxAd"], ["enf", "fxEnf"], ["fraisSite", "fxSite"], ["fraisCarte", "fxCarte"], ["taxe", "fxTaxe"], ["tva", "fxTva"], ["pers", "fxPers"]]) {
+      if (!$("#" + id)) continue; const x = parseNum(val(id)); m[k] = x;
+    }
+    m.mois = val("fxMois") || null;
+    const cb = $("#fxVerif");
+    if (cb) { const k = carteInfo(s, indexPaiements(ctx.store.list(COL_PAY))); m.verif = cb.checked ? (s.m?.verif === "x" ? "x" : k.carte) : null; }
+  }
+  m.comment = val("fxCom") || null;
+  for (const k in m) if (m[k] == null || m[k] === "" || (k === "ajust" && !m[k])) delete m[k];
+  return m;
+}
+function recalcFiche() {
+  const s = ctx.store.get(COL_SEJ, st.editing); if (!s || s.fx || !$("#fxCalc")) return;
+  const c = calc({ ...s, m: lireFiche(s) }, P);
+  $("#fxCalc").innerHTML = `<div class="num" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline">
+    <span>${eur(c.montant)}</span><span class="muted">− commission ${eur(c.fraisSite)}</span><span class="muted">− frais carte ${eur(c.fraisCarte)}</span><span class="muted">− taxe ${eur(c.taxe)}</span><span class="muted">− TVA ${eur(c.tva)}</span><span>= <b>${eur(c.net)}</b> net</span>
+    <span class="muted small" style="flex-basis:100%">${c.type === "Séjour" ? `Compté en ${MOIS[+c.mois.slice(5, 7) - 1].toLowerCase()} ${c.mois.slice(0, 4)}` : c.type === "Pénalité" ? `Pénalité d'annulation ${c.mois.slice(0, 4)}` : c.type === "Correction" ? `Correction déduite de ${MOIS[+c.mois.slice(5, 7) - 1].toLowerCase()} ${c.mois.slice(0, 4)}` : "Annulée : non comptée"}${c.type === "Séjour" && !s.m?.taxe ? ` · taxe de séjour ${eur(tauxTaxe(P, +s.arr.slice(0, 4), s.ent))} par adulte et par nuit` : ""}</span></div>`;
+}
+async function saveFiche() {
+  const s = ctx.store.get(COL_SEJ, st.editing); if (!s) return;
+  const m = lireFiche(s), ct = { ...(s.ct || {}) };
+  ["form", "envoye", "signe", "merci"].forEach(k => { const cb = $("#ct_" + k); if (cb) { if (cb.checked) ct[k] = true; else delete ct[k]; } });
+  const data = { ...s }; delete data.id; delete data.owner;
+  if (Object.keys(m).length) data.m = m; else delete data.m;
+  if (Object.keys(ct).length) data.ct = ct; else delete data.ct;
+  try { await ctx.store.put(COL_SEJ, s.id, data); toast("Réservation enregistrée"); $("#caDlg").close(); }
+  catch (e) { toast("Erreur : " + e.message); }
+}
+
+/* ===== Remplissage ===== */
+function drawRemp() {
+  const y = st.year, R = tauxAnnee(ctx.store, y, P), R1 = tauxAnnee(ctx.store, y - 1, P);
+  const insp = P.ents.find(e => e.id === "inspiration"), rooms = (insp?.chambres || []).filter(c => !c.ouverture || c.ouverture.slice(0, 4) <= String(y));
+  const oni = P.ents.find(e => e.id === "onirique"), showOni = oni && (!oni.ouverture || oni.ouverture.slice(0, 4) <= String(y));
+  const moy = a => { const v = a.filter(x => x != null); return v.length ? sum(v) / v.length : null; };
+  let h = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th><th class="r">La Grange</th><th class="r">${y - 1}</th>${showOni ? `<th class="r">L'Onirique</th>` : ""}${rooms.map(c => `<th class="r">Ch. ${esc(c.nom)}</th>`).join("")}<th class="r">Chambres</th><th class="r">${y - 1}</th></tr></thead><tbody>`;
+  for (let i = 0; i < 12; i++) h += `<tr><td>${MOIS[i]}</td><td class="r num"><b>${pct(R.grange.taux[i])}</b></td><td class="r num muted">${pct(R1.grange.taux[i])}</td>${showOni ? `<td class="r num">${pct(R.onirique?.taux[i])}</td>` : ""}${rooms.map(c => `<td class="r num">${pct(R[c.id]?.taux[i])}</td>`).join("")}<td class="r num"><b>${pct(R.chambres.taux[i])}</b></td><td class="r num muted">${pct(R1.chambres.taux[i])}</td></tr>`;
+  h += `</tbody><tfoot><tr><td>Moyenne</td><td class="r num">${pct(moy(R.grange.taux))}</td><td class="r num">${pct(moy(R1.grange.taux))}</td>${showOni ? `<td class="r num">${pct(moy(R.onirique?.taux || []))}</td>` : ""}${rooms.map(c => `<td class="r num">${pct(moy(R[c.id]?.taux || []))}</td>`).join("")}<td class="r num">${pct(moy(R.chambres.taux))}</td><td class="r num">${pct(moy(R1.chambres.taux))}</td></tr></tfoot></table></div>
+    <p class="muted small">Nuits réservées ÷ jours du mois (chambres : ÷ jours d'ouverture de chaque chambre). Le gîte entier L'Inspiration compte pour toutes les chambres. Moyenne de l'année = moyenne des mois.</p>`;
+  const annees = (key, from) => {
+    const ys = []; for (let a = from; a <= new Date().getFullYear() + 1; a++) ys.push(a);
+    const rows = ys.map(a => ({ a, t: tauxAnnee(ctx.store, a, P)[key]?.taux || [] })).filter(r => r.t.some(x => x));
+    return `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Année</th>${MC.map(m => `<th class="r">${m}</th>`).join("")}<th class="r">Moyenne</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${r.a}</td>${r.t.map(x => `<td class="r num">${pct(x)}</td>`).join("")}<td class="r num"><b>${pct(moy(r.t))}</b></td></tr>`).join("")}</tbody></table></div>`;
+  };
+  h += `<section class="sec" style="margin-top:22px"><h2>La Grange, année par année</h2>${annees("grange", 2019)}</section>
+    <section class="sec" style="margin-top:22px"><h2>Chambres L'Inspiration, année par année</h2>${annees("chambres", 2023)}</section>`;
+  $("#caV").innerHTML = h;
+}
+
+/* ===== Contrats (gîtes) ===== */
+function drawContrats() {
+  const t = todayS(), gites = P.ents.filter(e => e.gite && (e.id === "grange" || sejours().some(s => s.ent === e.id))).map(e => e.id);
+  let L = sejours().filter(s => gites.includes(s.ent) && !s.ical && !s.fx && s.arr && s.arr >= (P.debutEviivo || "") && (s.statut === "Confirmée" || s.statut === "Annulée"));
+  const conf = L.filter(s => s.statut === "Confirmée" && s.dep >= t).sort((a, b) => a.arr.localeCompare(b.arr));
+  const next = conf.find(s => s.arr >= t) || conf[0];
+  if (st.ctFiltre === "avenir") L = L.filter(s => s.dep >= t && s.statut === "Confirmée");
+  else if (st.ctFiltre === "afaire") L = L.filter(s => s.statut === "Confirmée" && !(s.ct?.form && s.ct?.envoye && s.ct?.signe && s.ct?.merci));
+  L.sort((a, b) => st.ctFiltre === "tout" ? b.arr.localeCompare(a.arr) : a.arr.localeCompare(b.arr));
+  const alerte = s => {
+    if (s.statut !== "Confirmée" || s.dep < t) return "";
+    if (!s.ct?.signe && s.arr <= addDays(t, 7)) return "bad";
+    if (!s.ct?.envoye && s.arr <= addDays(t, 21)) return "wait";
+    return "";
+  };
+  const box = (s, k) => `<td style="text-align:center"><input type="checkbox" data-act="ct" data-id="${esc(s.id)}" data-k="${k}" ${s.ct?.[k] ? "checked" : ""} aria-label="${k}" ${s.statut !== "Confirmée" ? "disabled" : ""}></td>`;
+  const pers = s => (Number(s.m?.ad ?? s.ad) || 0) + (Number(s.m?.enf ?? s.enf) || 0);
+  const urg = conf.filter(s => alerte(s));
+  $("#caV").innerHTML = `
+    ${next ? `<div class="kpis"><div class="kpi" style="border-color:var(--ok)"><span class="l">Prochaine arrivée${gites.length > 1 ? " · " + esc(entNom(next.ent)) : ""}</span><span class="v">${esc(next.client)}</span><span class="s">${dateShort(next.arr)} → ${dateShort(next.dep)} · ${pers(next)} pers. · ${esc(next.canal)} · ${next.ct?.signe ? "contrat signé" : next.ct?.envoye ? "contrat envoyé, pas encore signé" : "contrat pas encore envoyé"}</span></div>
+      <div class="kpi"><span class="l">À traiter</span><span class="v num">${urg.length}</span><span class="s">${urg.length ? "contrat à envoyer (moins de 3 semaines) ou à faire signer (moins d'une semaine)" : "rien d'urgent"}</span></div></div>` : ""}
+    <div class="toolbar" style="margin:14px 0 12px"><div class="seg">${[["avenir", "À venir"], ["afaire", "Pas terminées"], ["tout", "Toutes"]].map(([k, l]) => `<button data-act="ctFiltre" data-k="${k}" aria-pressed="${k === st.ctFiltre}">${l}</button>`).join("")}</div>
+      <span class="muted small"><span class="pill wait">orange</span> contrat pas envoyé à moins de 3 semaines · <span class="pill bad">rouge</span> pas signé à moins d'une semaine</span></div>
+    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th style="text-align:center">Formulaire</th><th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
+      ${L.map(s => { const a = alerte(s), nx = next && s.id === next.id; return `<tr style="${s.statut !== "Confirmée" ? "opacity:.5;text-decoration:line-through" : ""}${a === "bad" ? ";background:var(--danger-soft)" : a === "wait" ? ";background:var(--warn-soft)" : nx ? ";background:var(--ok-soft)" : ""}">
+        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td>${box(s, "form")}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
+      </tbody></table></div>` : `<div class="card empty">Aucune réservation dans cette liste.</div>`}`;
+}
+
+/* ===== Caisse ===== */
+function drawCaisse() {
+  const y = String(st.year), pays = ctx.store.list(COL_PAY).filter(p => (p.date || "").startsWith(y) && p.caisse);
+  const sejMap = new Map(sejours().map(s => [s.id, s]));
+  const ents = entsActifs(st.year).filter(e => e.id !== "onirique" || pays.some(p => (sejMap.get(p.resa)?.ent || p.ent) === "onirique"));
+  const rows = MOIS.map(() => ({ esp: {}, spaEsp: 0, cheque: 0, ancv: 0, vir: 0 }));
+  for (const p of pays) {
+    const i = +p.date.slice(5, 7) - 1, cat = caisseCat(p.meth), e = sejMap.get(p.resa)?.ent || p.ent;
+    if (cat === "especes") rows[i].esp[e] = (rows[i].esp[e] || 0) + p.caisse;
+    else if (cat === "cheque") rows[i].cheque += p.caisse; else if (cat === "ancv") rows[i].ancv += p.caisse; else if (cat === "virement") rows[i].vir += p.caisse;
+  }
+  const mixtes = [];
+  for (const r of ctx.store.list("dayspa")) {
+    if (r.statut === "annule" || !(r.date || "").startsWith(y)) continue;
+    const md = modeSpa(r.reglement), i = +r.date.slice(5, 7) - 1, amt = Number(r.total) || 0;
+    if (md === "especes") rows[i].spaEsp += amt; else if (md === "cheque") rows[i].cheque += amt; else if (md === "ancv") rows[i].ancv += amt; else if (md === "mixte") mixtes.push(r);
+  }
+  const totEsp = r => sum(Object.values(r.esp)) + r.spaEsp;
+  const T = { esp: Object.fromEntries(ents.map(e => [e.id, sum(rows.map(r => r.esp[e.id]))])), spaEsp: sum(rows.map(r => r.spaEsp)), cheque: sum(rows.map(r => r.cheque)), ancv: sum(rows.map(r => r.ancv)), vir: sum(rows.map(r => r.vir)) };
+  const ligne = (lbl, r) => `<tr><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(r.esp[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(r.spaEsp)}</td><td class="r num"><b>${eur(totEsp(r))}</b></td><td class="r num">${eur(r.cheque)}</td><td class="r num">${eur(r.ancv)}</td><td class="r num muted">${eur(r.vir)}</td></tr>`;
+  $("#caV").innerHTML = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">Espèces ${esc(e.nom)}</th>`).join("")}<th class="r">Espèces Day Spa</th><th class="r">Total espèces</th><th class="r">Chèques</th><th class="r">ANCV</th><th class="r">Virements</th></tr></thead><tbody>
+    ${rows.map((r, i) => ligne(MOIS[i], r)).join("")}</tbody><tfoot>${ligne("Total", T)}</tfoot></table></div>
+    <p class="muted small">Hébergements : paiements eviivo à leur date de paiement. Day Spa : d'après le règlement noté dans la réservation, à la date du spa.</p>
+    ${mixtes.length ? `<section class="sec" style="margin-top:18px"><h3>Day Spa à paiement mixte (non comptés ci-dessus)</h3><div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mixtes.map(r => `<tr><td>${dateShort(r.date)}</td><td>${esc(r.nom || "")}</td><td>${esc(r.reglement || "")}</td><td class="r num">${eur(r.total)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
+}
+
+/* ===== Import eviivo ===== */
+function drawImport() {
+  const I = st.imp, log = (ctx.store.get(COL_PAR, "ca:imports") || {}).list || [];
+  let h = `<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+    <section class="card">
+      <label id="dz" class="dropzone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:14px;padding:34px 18px;text-align:center;cursor:pointer;min-height:170px">
+        <b style="font-size:17px">Déposez ici les exports eviivo</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV ou Excel)</span>
+        <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt,.json" hidden></label>
+      <div id="impRes" style="margin-top:14px"></div>
+    </section>
+    <section class="card"><h3 style="margin-top:0">Les exports à faire dans eviivo</h3>
+      <p class="muted small">Pour chaque logement (La Grange, les chambres, puis L'Onirique) :</p>
+      <ol class="small" style="padding-left:18px;line-height:1.55">
+        <li><b>Toutes les réservations</b> (CSV) : dates d'arrivée, annulées incluses.</li>
+        <li><b>Rapport OTA</b> : Check In From / To, tous les canaux, export Excel.</li>
+        <li><b>Paiements et remboursements</b> : dates de paiement, avec la colonne « Réservation ».</li></ol>
+      <p class="muted small">Il suffit de couvrir les derniers mois et les réservations à venir : les réservations déjà connues sont mises à jour, les nouvelles s'ajoutent, et vos corrections sont gardées.</p>
+      ${log.length ? `<h3>Derniers imports</h3><ul class="small" style="padding-left:18px">${log.slice(0, 5).map(l => `<li>${new Date(l.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${esc(l.by || "")} : ${l.nouvelles} nouvelle(s), ${l.modifiees} mise(s) à jour, ${l.paiements} paiement(s)</li>`).join("")}</ul>` : ""}
+    </section></div>`;
+  $("#caV").innerHTML = h;
+  if (I) drawImpRes();
+}
+async function lireFichiers(files) {
+  if (!files.length) return;
+  $("#impRes").innerHTML = `<p class="muted">Lecture de ${files.length} fichier(s)…</p>`;
+  const lus = [];
+  for (const f of files) {
+    try {
+      let sheets = [];
+      if (/\.json$/i.test(f.name)) {
+        const j = JSON.parse(await f.text());
+        if (j?.kind === "ca-ancien" && Array.isArray(j.records)) lus.push({ name: f.name, ancien: j.records.filter(r => r.col === COL_SEJ && String(r.id).startsWith("h:")) });
+        else lus.push({ name: f.name, err: "Ce fichier JSON n'est pas une reprise des anciens tableaux." });
+        continue;
+      }
+      if (/\.(csv|txt)$/i.test(f.name)) {
+        const buf = await f.arrayBuffer(); let txt;
+        try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); }
+        sheets = [parseCSV(txt)];
+      } else {
+        const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+        const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+        const byName = {}; wb.SheetNames.forEach(n => byName[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }));
+        if (estClasseur(byName)) { lus.push({ name: f.name, classeur: byName }); continue; }
+        sheets = Object.values(byName);
+      }
+      let found = false;
+      for (const rows of sheets) { const det = detect(rows); if (det) { lus.push({ name: f.name, rows, det }); found = true; break; } }
+      if (!found) lus.push({ name: f.name, err: "Ce fichier n'est pas reconnu comme un export eviivo (réservations, rapport OTA ou paiements)." });
+    } catch (e) { lus.push({ name: f.name, err: "Lecture impossible : " + e.message }); }
+  }
+  st.imp = { files: lus }; analyser();
+}
+function analyser() {
+  const I = st.imp; P = params(ctx.store);
+  const resas = [], otaMaps = [], pays = []; let unknown = new Set();
+  const existing = new Map(sejours().map(s => { const { owner, ...d } = s; return [s.id, d]; }));
+  const cl = I.files.find(f => f.classeur);
+  const an = I.files.find(f => f.ancien);
+  if (an) {
+    const par = {}; an.ancien.forEach(r => { const k = `${entNom(r.data.ent)} ${r.data.fx?.mois?.slice(0, 4) || ""}`; par[k] = (par[k] || 0) + 1; });
+    I.ancien = { records: an.ancien, par }; I.plan = null; I.unknown = []; I.classeur = null; return drawImpRes();
+  }
+  if (cl) { I.classeur = lireClasseur(cl.classeur, P, existing); cl.info = "classeur complet"; I.plan = null; I.unknown = []; return drawImpRes(); }
+  for (const f of I.files) {
+    if (f.err || f.ancien) continue;
+    if (f.det.kind === "resa") { const r = parseResa(f.rows, f.det, P); resas.push(...r.items); r.unknownEtabs.forEach(u => unknown.add(u)); f.info = `${r.items.length} réservation(s) · ${[...new Set(r.items.map(x => x.ent ? entNom(x.ent) : "logement inconnu"))].join(", ")}`; }
+    else if (f.det.kind === "ota") { const o = parseOta(f.rows, f.det); otaMaps.push(o.map); f.info = `${o.lignes} ligne(s) de commission`; }
+    else { const p = parsePaie(f.rows, f.det, P); pays.push(...p); p.filter(x => !x.ent).forEach(x => unknown.add(x.etab)); f.info = `${p.length} paiement(s) par carte ou en caisse`; }
+  }
+  const oldPays = new Set(ctx.store.list(COL_PAY).map(p => p.id));
+  I.unknown = [...unknown].filter(Boolean);
+  I.plan = planImport({ existing, resas, otaMaps, pays, oldPays, P });
+  drawImpRes();
+}
+function drawImpRes() {
+  const I = st.imp, el = $("#impRes"); if (!el || !I) return;
+  const S = I.plan?.stats;
+  el.innerHTML = `<div class="tablewrap"><table class="t"><tbody>${I.files.map(f => `<tr><td style="white-space:normal"><b>${esc(f.name)}</b><br><span class="muted small">${f.err ? `<span style="color:var(--danger)">${esc(f.err)}</span>` : f.classeur ? "Classeur « CA automatisé »" : f.ancien ? "Anciens tableaux 2019-2024" : `${KIND_LABEL[f.det.kind]} · ${esc(f.info || "")}`}</span></td></tr>`).join("")}</tbody></table></div>
+    ${I.classeur ? `<div class="note info" style="margin-top:12px"><b>Reprise du classeur Excel.</b> ${I.classeur.stats.reservations} réservations, ${I.classeur.stats.corrections} lignes de corrections (frais, pointage carte…), ${I.classeur.stats.contrats} suivis de contrat, ${I.classeur.stats.paiements} paiements, les objectifs, l'historique avant 2025 et les taux de taxe de séjour.</div>
+      <div class="actions" style="margin-top:12px"><button class="btn" data-act="clSave">Reprendre ces données</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
+    ${I.ancien ? `<div class="note info" style="margin-top:12px"><b>Réservations des anciens tableaux.</b> ${I.ancien.records.length} lignes, avec leurs montants tels qu'ils figuraient dans les tableaux : ${Object.entries(I.ancien.par).map(([k, n]) => `${esc(k)} (${n})`).join(", ")}. Si elles ont déjà été reprises, elles sont simplement remplacées.</div>
+      <div class="actions" style="margin-top:12px"><button class="btn" data-act="ancSave">Reprendre ces réservations</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
+    ${I.unknown?.length ? `<div class="note" style="margin-top:12px"><b>Établissement inconnu.</b> À quel logement correspond-il ?${I.unknown.map(u => `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><span>« ${esc(u)} »</span><select data-etab="${esc(u)}"><option value="">Choisir…</option>${P.ents.map(e => `<option value="${e.id}">${esc(e.nom)}</option>`).join("")}</select></div>`).join("")}</div>` : ""}
+    ${S ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><span class="l">Nouvelles réservations</span><span class="v num">${S.nouvelles}</span></div><div class="kpi"><span class="l">Mises à jour</span><span class="v num">${S.modifiees}</span><span class="s">${S.inchangees} sans changement</span></div><div class="kpi"><span class="l">Paiements</span><span class="v num">${S.paiementsNouveaux}</span><span class="s">nouveaux · ${S.paiementsConnus} déjà connus</span></div></div>
+      ${S.otaSansResa ? `<p class="note">${S.otaSansResa} commission(s) OTA sans réservation correspondante : importez aussi l'export des réservations du même logement.</p>` : ""}
+      ${S.ignorees ? `<p class="muted small">${S.ignorees} réservation(s) arrivées avant le ${dateShort(P.debutEviivo)} ignorées (déjà dans l'historique).</p>` : ""}
+      <div class="actions" style="margin-top:12px"><button class="btn" data-act="impSave" ${S.nouvelles + S.modifiees + S.paiementsNouveaux === 0 || I.unknown?.length ? "disabled" : ""}>Enregistrer l'import</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}`;
+}
+async function enregistrerImport() {
+  const I = st.imp; if (!I?.plan) return;
+  const btn = root.querySelector('[data-act="impSave"]'); if (btn) btn.disabled = true;
+  try {
+    await ctx.store.putMany(COL_SEJ, I.plan.sejours);
+    await ctx.store.putMany(COL_PAY, I.plan.paiements);
+    const log = (ctx.store.get(COL_PAR, "ca:imports") || {}).list || [];
+    log.unshift({ at: new Date().toISOString(), by: ctx.store.user?.name || ctx.store.user?.email || "", nouvelles: I.plan.stats.nouvelles, modifiees: I.plan.stats.modifiees, paiements: I.plan.stats.paiementsNouveaux });
+    await ctx.store.put(COL_PAR, "ca:imports", { list: log.slice(0, 30) });
+    toast(`Import enregistré : ${I.plan.stats.nouvelles} nouvelle(s), ${I.plan.stats.modifiees} mise(s) à jour`);
+    st.imp = null; draw();
+  } catch (e) { toast("Erreur : " + e.message); if (btn) btn.disabled = false; }
+}
+
+async function enregistrerClasseur() {
+  const R = st.imp?.classeur; if (!R) return;
+  const btn = root.querySelector('[data-act="clSave"]'); if (btn) btn.disabled = true;
+  try {
+    await ctx.store.putMany(COL_SEJ, R.sejours);
+    await ctx.store.putMany(COL_PAY, R.paiements);
+    const O = { ...objectifs(ctx.store) }; delete O.id; delete O.owner;
+    await ctx.store.put(COL_PAR, "ca:objectifs", { ...R.objectifs, ...Object.fromEntries(Object.entries(O).filter(([y]) => !R.objectifs[y])) });
+    await ctx.store.put(COL_PAR, "ca:historique", { rows: R.historique });
+    const cur = ctx.store.get(COL_PAR, "ca:main") || {}; delete cur.id; delete cur.owner;
+    const taxe = { ...(cur.taxe || {}) }, maxY = new Date().getFullYear() + 1;
+    for (const y in R.taxe) if (+y <= maxY) taxe[y] = { ...(taxe[y] || {}), ...R.taxe[y] };
+    await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe });
+    toast(`Classeur repris : ${R.sejours.length} réservations`); st.imp = null; st.vue = "tdb"; draw();
+  } catch (e) { toast("Erreur : " + e.message); if (btn) btn.disabled = false; }
+}
+
+async function enregistrerAncien() {
+  const R = st.imp?.ancien; if (!R) return;
+  const btn = root.querySelector('[data-act="ancSave"]'); if (btn) btn.disabled = true;
+  try {
+    await ctx.store.putMany(COL_SEJ, R.records.map(r => ({ id: r.id, data: r.data })));
+    toast(`${R.records.length} réservations des anciens tableaux reprises`); st.imp = null; st.vue = "resas"; draw();
+  } catch (e) { toast("Erreur : " + e.message); if (btn) btn.disabled = false; }
+}
+
+/* ===== Réglages ===== */
+function drawReglages() {
+  const O = objectifs(ctx.store), y = st.year, Oy = O[y] || {};
+  const years = [...new Set([...Object.keys(P.taxe).map(Number), new Date().getFullYear(), new Date().getFullYear() + 1])].sort();
+  const inp = (attr, v, w = 90) => `<input type="text" inputmode="decimal" ${attr} value="${v ?? ""}" style="width:${w}px;text-align:right">`;
+  const lastTx = yy => Object.fromEntries(P.ents.map(e => [e.id, tauxTaxe(P, yy, e.id)]));
+  $("#caV").innerHTML = `<div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+    <section class="card form"><h3 style="margin:0">Taxe de séjour (€ par adulte et par nuit)</h3>
+      <div class="tablewrap"><table class="t"><thead><tr><th>Année</th>${P.ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}</tr></thead><tbody>
+      ${years.map(yy => { const t = lastTx(yy); return `<tr><td>${yy}</td>${P.ents.map(e => `<td class="r">${inp(`data-tx="${yy}|${e.id}"`, P.taxe[yy]?.[e.id] ?? t[e.id])}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>
+      <p class="muted small">Une année sans taux reprend celui de l'année d'avant.</p>
+      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label></div>
+      <h3 style="margin:8px 0 0">Ouverture des logements</h3>
+      <div class="grid2">${P.ents.flatMap(e => e.chambres ? e.chambres.map(c => [`${e.id}|${c.id}`, `Chambre ${c.nom}`, c.ouverture]) : [[e.id, e.nom, e.ouverture]]).map(([k, l, d]) => `<label class="f">${esc(l)}<input type="date" data-ouv="${k}" value="${d || ""}"></label>`).join("")}</div>
+      <p class="muted small">Sert au taux de remplissage (une chambre compte à partir de son ouverture).</p>
+      <button class="btn" data-act="saveParams" type="button">Enregistrer</button></section>
+    <section class="card form"><h3 style="margin:0">Objectifs ${y} <span class="muted small" style="font-weight:500">(changer d'année avec les flèches, onglet Tableau de bord)</span></h3>
+      <label class="f">Prévisionnel annuel (€)${inp('id="rgPrev"', Oy.prev, 140)}</label>
+      <div class="tablewrap"><table class="t"><thead><tr><th>Mois</th><th class="r">Objectif</th><th class="r">Objectif fort</th><th class="r">Objectif chambres</th></tr></thead><tbody>
+      ${MOIS.map((mo, i) => `<tr><td>${mo}</td><td class="r">${inp(`data-obj="obj|${i}"`, Oy.obj?.[i])}</td><td class="r">${inp(`data-obj="fort|${i}"`, Oy.fort?.[i])}</td><td class="r">${inp(`data-obj="ch|${i}"`, Oy.ch?.[i])}</td></tr>`).join("")}</tbody></table></div>
+      <div class="actions"><button class="btn ghost" data-act="y" data-d="-1" type="button">‹ ${y - 1}</button><button class="btn" data-act="saveObj" type="button">Enregistrer ${y}</button><button class="btn ghost" data-act="y" data-d="1" type="button">${y + 1} ›</button></div></section>
+  </div>`;
+}
+async function saveParams() {
+  const cur = ctx.store.get(COL_PAR, "ca:main") || {}; delete cur.id; delete cur.owner;
+  const taxe = structuredClone(cur.taxe || {});
+  root.querySelectorAll("[data-tx]").forEach(i => { const [yy, e] = i.dataset.tx.split("|"), x = parseNum(i.value); taxe[yy] ??= {}; taxe[yy][e] = x; });
+  const ents = structuredClone(P.ents);
+  root.querySelectorAll("[data-ouv]").forEach(i => { const [e, c] = i.dataset.ouv.split("|"), E = ents.find(x => x.id === e); if (c) E.chambres.find(x => x.id === c).ouverture = i.value; else E.ouverture = i.value; });
+  const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value);
+  try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100 }); toast("Réglages enregistrés"); }
+  catch (e) { toast("Erreur : " + e.message); }
+}
+async function saveObj() {
+  const O = structuredClone(objectifs(ctx.store)); delete O.id; delete O.owner;
+  const y = st.year, o = { obj: Array(12).fill(null), fort: Array(12).fill(null), ch: Array(12).fill(null), prev: parseNum($("#rgPrev").value) };
+  root.querySelectorAll("[data-obj]").forEach(i => { const [k, m] = i.dataset.obj.split("|"); o[k][+m] = parseNum(i.value); });
+  O[y] = o;
+  try { await ctx.store.put(COL_PAR, "ca:objectifs", O); toast(`Objectifs ${y} enregistrés`); } catch (e) { toast("Erreur : " + e.message); }
+}
+
+/* ---------- évènements ---------- */
+async function onClick(e) {
+  const b = e.target.closest("[data-act]"); if (!b || !root.contains(b)) return;
+  const a = b.dataset.act;
+  if (a === "ct") return; // géré par onChange
+  switch (a) {
+    case "vue": st.vue = b.dataset.k; draw(); break;
+    case "y": st.year += +b.dataset.d; draw(); break;
+    case "ent": st.ent = b.dataset.k; draw(); break;
+    case "detEnt": st.detEnt = b.dataset.k; draw(); break;
+    case "filtre": st.filtre = b.dataset.k; draw(); break;
+    case "ctFiltre": st.ctFiltre = b.dataset.k; draw(); break;
+    case "sort": st.sort = st.sort[0] === b.dataset.k ? [b.dataset.k, -st.sort[1]] : [b.dataset.k, b.dataset.k === "arr" ? 1 : -1]; draw(); break;
+    case "open": openFiche(b.dataset.id); break;
+    case "close": $("#caDlg").close(); break;
+    case "resetM": {
+      const s = ctx.store.get(COL_SEJ, st.editing); if (!s || !confirm("Effacer toutes les corrections de cette réservation (sauf le commentaire et le contrat) ?")) break;
+      const data = { ...s }; delete data.id; delete data.owner; data.m = s.m?.comment ? { comment: s.m.comment } : undefined; if (!data.m) delete data.m;
+      await ctx.store.put(COL_SEJ, s.id, data); $("#caDlg").close(); toast("Valeurs de l'export rétablies"); break;
+    }
+    case "exportCsv": {
+      const L = listeResas();
+      download(`reservations-${st.ent}-${st.resYear}.csv`, csv([["N°", "Logement", "Chambre", "Client", "Arrivée", "Départ", "Nuits", "Canal", "Statut", "Montant", "Commission", "Frais carte", "Taxe séjour", "TVA", "Net", "Mois comptable", "Commentaire"],
+        ...L.map(s => [s.id, entNom(s.ent), chNom(s.ch), s.client, s.arr, s.dep, s._c.nuits, s.canal, s.statut || "", s._c.montant, s._c.fraisSite, s._c.fraisCarte, s._c.taxe, s._c.tva, s._c.net, s._c.mois, s.m?.comment || ""].map(v => typeof v === "number" ? String(v).replace(".", ",") : v))]), "text/csv");
+      break;
+    }
+    case "impSave": enregistrerImport(); break;
+    case "clSave": enregistrerClasseur(); break;
+    case "ancSave": enregistrerAncien(); break;
+    case "impCancel": st.imp = null; draw(); break;
+    case "saveParams": saveParams(); break;
+    case "saveObj": saveObj(); break;
+  }
+}
+async function onChange(e) {
+  const t = e.target;
+  if (t.id === "dzFile") { lireFichiers([...t.files]); t.value = ""; return; }
+  if (t.id === "resYear") { st.resYear = t.value; draw(); return; }
+  if (t.dataset.etab != null && t.value) {
+    const cur = ctx.store.get(COL_PAR, "ca:main") || {}; delete cur.id; delete cur.owner;
+    await ctx.store.put(COL_PAR, "ca:main", { ...cur, etabs: { ...(cur.etabs || {}), [t.dataset.etab]: t.value } });
+    analyser(); return;
+  }
+  if (t.dataset.act === "ct") {
+    const s = ctx.store.get(COL_SEJ, t.dataset.id); if (!s) return;
+    const ct = { ...(s.ct || {}) }; if (t.checked) ct[t.dataset.k] = true; else delete ct[t.dataset.k];
+    const data = { ...s, ct }; delete data.id; delete data.owner;
+    try { await ctx.store.put(COL_SEJ, s.id, data); } catch (err) { toast("Erreur : " + err.message); }
+  }
+}
+function onInput(e) {
+  if (e.target.id === "resQ") { st.q = e.target.value; clearTimeout(onInput.t); onInput.t = setTimeout(() => { const pos = e.target.selectionStart; draw(); const i = $("#resQ"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 200); }
 }
