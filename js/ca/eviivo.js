@@ -5,10 +5,27 @@
 */
 import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe } from "./calc.js";
 
+/* Titres reconnus pour chaque colonne (export en français ou en anglais, variantes d'eviivo) */
+const H = {
+  n: ["n° de reservation", "no de reservation", "n° reservation", "numero de reservation", "booking reference", "booking ref", "booking ref.", "booking number", "booking id", "reservation number", "reference de reservation"],
+  arr: ["arrivee", "date d'arrivee", "arrival", "arrival date", "check in", "check-in"],
+  dep: ["depart", "date de depart", "departure", "departure date", "check out", "check-out"],
+  etab: ["etablissement", "property", "property name", "hotel", "hotel name", "establishment"],
+  resaLe: ["date de reservation", "booking date", "booked on", "date booked", "created"],
+  prenom: ["prenom", "first name", "firstname", "guest first name"],
+  nom: ["nom", "last name", "lastname", "surname", "guest last name", "guest name"],
+  nomCh: ["nom de chambre", "room name", "room", "chambre"],
+  ad: ["adultes", "adults", "nombre d'adultes"],
+  enf: ["enfants", "children", "child", "nombre d'enfants"],
+  total: ["total", "total amount", "montant total", "booking total"],
+  source: ["source", "booking source"],
+  statut: ["statut", "status", "booking status"],
+  notes: ["notes", "note", "comments"]
+};
 const KINDS = {
-  resa: { need: ["n° de reservation", "arrivee", "etablissement"], label: "Réservations" },
-  ota: { need: ["ota reference", "valeur nette"], label: "Commissions OTA" },
-  paie: { need: ["date de paiement", "reference paiement"], label: "Paiements" }
+  resa: { need: [H.n, H.arr], label: "Réservations" },
+  ota: { need: [["ota reference"], ["valeur nette", "net value"]], label: "Commissions OTA" },
+  paie: { need: [["date de paiement", "payment date"], ["reference paiement", "payment reference"]], label: "Paiements" }
 };
 export const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 
@@ -16,7 +33,7 @@ export const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) 
 export function detect(rows) {
   for (let i = 0; i < Math.min(rows.length, 60); i++) {
     const cells = (rows[i] || []).map(strip);
-    for (const [kind, def] of Object.entries(KINDS)) if (def.need.every(h => cells.includes(h))) return { kind, header: i, cells };
+    for (const [kind, def] of Object.entries(KINDS)) if (def.need.every(alts => alts.some(h => cells.includes(h)))) return { kind, header: i, cells };
   }
   return null;
 }
@@ -25,15 +42,12 @@ const colRe = (cells, re) => cells.findIndex(c => re.test(c));
 
 /* Rapport « Toutes les réservations » */
 export function parseResa(rows, det, P) {
-  const c = det.cells, I = {
-    etab: col(c, "etablissement"), resaLe: col(c, "date de reservation"), n: col(c, "n° de reservation"), refAchat: colRe(c, /^reference de l.?achat/),
-    prenom: col(c, "prenom"), nom: col(c, "nom"), arr: col(c, "arrivee"), dep: col(c, "depart"), nomCh: col(c, "nom de chambre"),
-    ad: col(c, "adultes"), enf: col(c, "enfants"), total: col(c, "total"), source: col(c, "source"), statut: col(c, "statut"), notes: col(c, "notes")
-  };
+  const c = det.cells, I = Object.fromEntries(Object.entries(H).map(([k, alts]) => [k, col(c, ...alts)]));
+  I.refAchat = colRe(c, /^(reference de l.?achat|purchase reference|purchase ref)/);
   const out = [], unknownEtabs = new Set();
   for (const r of rows.slice(det.header + 1)) {
-    const n = String(r[I.n] ?? "").trim(), etab = String(r[I.etab] ?? "").trim();
-    if (!n || !etab) continue;
+    const n = String(r[I.n] ?? "").trim(), etab = I.etab >= 0 ? String(r[I.etab] ?? "").trim() : "(établissement non indiqué)";
+    if (!n || !etab || !r[I.arr]) continue;
     const ent = entDe(etab, P); if (!ent) unknownEtabs.add(etab);
     const nomCh = String(r[I.nomCh] ?? "").trim(), src = String(r[I.source] ?? "").trim();
     const montant = parseNum(r[I.total]) ?? 0;
@@ -44,12 +58,21 @@ export function parseResa(rows, det, P) {
       arr: parseDate(r[I.arr]), dep: parseDate(r[I.dep]),
       ad: parseNum(r[I.ad]) ?? 0, enf: parseNum(r[I.enf]) ?? 0,
       canal: normCanal(src), ical: src === "ical1",
-      statut: String(r[I.statut] ?? "").trim(), montant,
+      statut: normStatut(r[I.statut]), montant,
       resaLe: parseDate(r[I.resaLe]),
       fcb: montant === 0 ? 0 : fraisBookingDesNotes(r[I.notes])
     });
   }
   return { items: out, unknownEtabs: [...unknownEtabs] };
+}
+
+/* Statut eviivo, ramené aux libellés français */
+function normStatut(v) {
+  const s = strip(v);
+  if (/^confirm/.test(s)) return "Confirmée";
+  if (/^(annul|cancel)/.test(s)) return "Annulée";
+  if (/^(no.?show)/.test(s)) return "No show";
+  return String(v ?? "").trim();
 }
 
 /* Rapport OTA : commission (« Valeur nette ») par clé réservation | chambre | arrivée */
