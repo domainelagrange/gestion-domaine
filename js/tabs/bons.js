@@ -18,7 +18,7 @@ function status(b) {
 const valeur = b => b.type === "montant" ? eur(b.montant) : (b.prestation || "Prestation");
 
 /* Les 4 formules Day Spa : textes repris du modèle Canva « Version A4 Bon Cadeau dernière version » */
-const GRANGE_TXT = "Réservation obligatoire du créneau selon disponibilités du gîte La Grange. L'accès au gîte est limité à l'espace Détente, la salle de jeux et les extérieurs. Non cumulable avec d'autres bons. Le bon doit être présenté lors de son utilisation. Non remboursable - Valable {V}.";
+const GRANGE_TXT = "Réservation obligatoire du créneau selon disponibilités du gîte La Grange. L'accès au gîte est limité à l'espace Détente, la salle de jeux et les extérieurs. Piscine accessible selon la saison, en général de mars à novembre. Non cumulable avec d'autres bons. Le bon doit être présenté lors de son utilisation. Non remboursable - Valable {V}.";
 export const FORMULES = {
   express: { nom: "Express", min: 1, max: 4, photo: "img/photo-express.jpg", lieu: "L'Inspiration", accroche: "Juste une envie de se détendre",
     inclus: ["1h00<br>SPA et SAUNA", "Accès entièrement Privatif", "Serviettes de bain fournies"],
@@ -27,10 +27,10 @@ export const FORMULES = {
     inclus: ["2h30<br>SPA et SAUNA", "Accès entièrement Privatif", "Peignoirs, chaussons et serviettes de bain fournis"],
     cond: n => `Offre valable pour ${pers(n)} uniquement, pour une durée de 2h30 seulement - Réservation obligatoire du créneau selon disponibilités de l'Espace Détente L'Inspiration - Cumulable avec d'autres bons Formule Relaxation dans la limite de 4 personnes par créneau - Bon à présenter lors de l'utilisation – valable {V} – non remboursable.` },
   detente: { nom: "Détente", min: 2, max: 6, photo: "img/photo-detente.jpg", lieu: "Gîte La Grange", accroche: "Plus qu'une simple pause,<br>une véritable évasion !",
-    inclus: ["Accès entièrement privatif<br>de 14h à 18h", "Spa-Sauna-Piscine<br>Salle de jeux", "Peignoirs, chaussons et serviettes de bain fournis", "Café et thé offerts"],
+    inclus: ["Accès entièrement privatif<br>de 14h à 18h", "Spa-Sauna-Salle de jeux<br>Piscine selon saison", "Peignoirs, chaussons et serviettes de bain fournis", "Café et thé offerts"],
     cond: n => `Offre valable pour ${pers(n)} pour un accès de 14h à 18h du lundi au jeudi uniquement. ` + GRANGE_TXT },
   privilege: { nom: "Privilège", min: 2, max: 6, photo: "img/photo-privilege.jpg", lieu: "Gîte La Grange", accroche: "Plus qu'un moment détente,<br>une philosophie !",
-    inclus: ["Accès entièrement privatif<br>de 14h à 20h", "Spa-Sauna-Piscine<br>Salle de jeux", "Peignoirs, chaussons et serviettes de bain fournis", "1 bouteille de Crémant<br>Café et thé offerts"],
+    inclus: ["Accès entièrement privatif<br>de 14h à 20h", "Spa-Sauna-Salle de jeux<br>Piscine selon saison", "Peignoirs, chaussons et serviettes de bain fournis", "1 bouteille de Crémant<br>Café et thé offerts"],
     cond: n => `Offre valable pour ${pers(n)} pour un accès de 14h à 20h du lundi au jeudi uniquement. ` + GRANGE_TXT }
 };
 const pers = n => `${n} personne${n > 1 ? "s" : ""}`;
