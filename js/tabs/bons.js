@@ -396,7 +396,7 @@ async function onClick(ev) {
         toast(`${ann.length} bon(s) supprimé(s)`); break;
       }
       case "reactiver": await S.patch(C, cur.id, { statut: "actif" }); toast("Bon réactivé"); break;
-      case "delUse": { const u = [...(cur.utilisations || [])]; u.splice(+b.dataset.i, 1); await S.patch(C, cur.id, { utilisations: u, statut: cur.statut === "utilise" ? "actif" : cur.statut }); break; }
+      case "delUse": { const u = [...(cur.utilisations || [])]; if (u[+b.dataset.i]?.dayspa) { toast("Cette utilisation vient d'un Day Spa : retirez le paiement depuis la fiche de la réservation Day Spa."); break; } u.splice(+b.dataset.i, 1); await S.patch(C, cur.id, { utilisations: u, statut: cur.statut === "utilise" ? "actif" : cur.statut }); break; }
       case "export": {
         const rows = [["Code", "Type", "Valeur", "Prix payé", "Reste", "Pour", "De la part de", "Acheteur", "Contact", "Acheté le", "Paiement", "Valable jusqu'au", "Statut"]];
         S.list(C).forEach(x => rows.push([x.code, x.type, x.type === "montant" ? x.montant : x.prestation, x.prix ?? "", x.type === "montant" ? remaining(x) : "", x.pour, x.de, x.acheteur, x.acheteurContact, x.achatLe, x.paiement, x.validJusquau, status(x)[1]]));

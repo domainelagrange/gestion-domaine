@@ -303,8 +303,16 @@ export function spaParMois(dayspa, P, year, bons = []) {
   const rows = Array(12).fill(0), Y = String(year);
   const carte = new Set(bons.filter(b => b.type === "montant" && vendu(b) && b.code).map(b => b.code));
   for (const r of dayspa) {
-    if (r.statut === "annule" || !(r.date || "").startsWith(Y)) continue;
-    const pb = r.bonCode && carte.has(r.bonCode) ? 0 : Number(r.partBon) || 0;
+    if (!(r.date || "").startsWith(Y)) continue;
+    const pays = r.paiements || [];
+    // annulée : seul l'acompte gardé (hors bons) compte
+    if (r.statut === "annule") {
+      if (r.acompteGarde !== false) rows[+r.date.slice(5, 7) - 1] += pays.reduce((a, p) => a + (p.bonCode ? 0 : Number(p.montant) || 0), 0) / (1 + P.tvaSpa);
+      continue;
+    }
+    // part réglée par un bon prestation ou un bon offert : déjà comptée à la vente ou jamais comptée ; carte à montant : comptée ici
+    const pb = pays.length ? pays.reduce((a, p) => a + (p.bonCode && !carte.has(p.bonCode) ? Number(p.montant) || 0 : 0), 0)
+      : r.bonCode && carte.has(r.bonCode) ? 0 : Number(r.partBon) || 0;
     rows[+r.date.slice(5, 7) - 1] += ((Number(r.total) || 0) - pb) / (1 + P.tvaSpa);
   }
   return rows.map(r2);
