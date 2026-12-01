@@ -62,7 +62,7 @@ export default {
       <div class="kpis" id="bKpis"></div>
       <div class="toolbar">
         <input type="search" id="bQ" placeholder="Rechercher un code, un nom…" aria-label="Rechercher">
-        <div class="seg" id="bSeg">${[["actif", "Valables"], ["expire", "Expirés"], ["utilise", "Utilisés"], ["tous", "Tous"]].map(([k, l]) => `<button data-act="filtre" data-k="${k}" aria-pressed="${k === "actif"}">${l}</button>`).join("")}</div>
+        <div class="seg" id="bSeg">${[["actif", "Valables"], ["expire", "Expirés"], ["utilise", "Utilisés"], ["annule", "Annulés"], ["tous", "Tous"]].map(([k, l]) => `<button data-act="filtre" data-k="${k}" aria-pressed="${k === "actif"}">${l}</button>`).join("")}</div>
       </div>
       <div id="bList"></div>
       <dialog id="bDlg"></dialog>`;
@@ -85,9 +85,11 @@ function draw() {
     <div class="kpi"><span class="l">Expirent dans le mois</span><span class="v num">${soon.length}</span><span class="s">${soon.slice(0, 3).map(b => esc(b.code)).join(", ") || "aucun"}</span></div>
     <div class="kpi"><span class="l">Vendus en ${y}</span><span class="v num">${eur(venteAn)}</span><span class="s">hors bons offerts et annulés</span></div>`;
   let list = all;
-  if (st.filtre !== "tous") list = list.filter(b => status(b)[0] === st.filtre);
+  if (st.filtre === "tous") list = list.filter(b => b.statut !== "annule");
+  else list = list.filter(b => status(b)[0] === st.filtre);
   if (st.q) list = all.filter(b => [b.code, b.pour, b.de, b.acheteur, b.prestation, b.acheteurContact].join(" ").toLowerCase().includes(st.q));
-  $("#bList").innerHTML = list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Code</th><th>Pour</th><th>Offert par</th><th>Valeur</th><th class="r">Prix</th><th class="r">Reste</th><th>Valable jusqu'au</th><th>Statut</th></tr></thead><tbody>
+  const purge = st.filtre === "annule" && !st.q && list.length ? `<div class="actions" style="justify-content:flex-end;margin-bottom:10px"><button class="btn danger" data-act="purge">Supprimer les ${list.length} bon${list.length > 1 ? "s" : ""} annulé${list.length > 1 ? "s" : ""}</button></div>` : "";
+  $("#bList").innerHTML = list.length ? purge + `<div class="tablewrap"><table class="t"><thead><tr><th>Code</th><th>Pour</th><th>Offert par</th><th>Valeur</th><th class="r">Prix</th><th class="r">Reste</th><th>Valable jusqu'au</th><th>Statut</th></tr></thead><tbody>
     ${list.map(b => { const s = status(b); return `<tr class="click" data-act="view" data-id="${b.id}"><td class="code">${esc(b.code)}</td><td>${esc(b.pour || "")}</td><td>${esc(b.de || b.acheteur || "")}</td><td>${esc(valeur(b))}</td><td class="r num">${b.prix != null ? eur(b.prix) : "—"}</td><td class="r num">${b.type === "montant" ? eur(remaining(b)) : "—"}</td><td>${dateShort(b.validJusquau)}</td><td><span class="pill ${s[2]}">${s[1]}</span></td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="card empty">${st.q ? "Aucun bon ne correspond." : "Aucun bon dans cette liste. Créez-en un avec « Nouveau bon cadeau »."}</div>`;
 }
@@ -199,9 +201,9 @@ function openView(id, keepOpen) {
         <button class="btn" type="submit">${b.type === "montant" ? "Déduire ce montant" : "Marquer comme utilisé"}</button></form>` : ""}
     </div>
     <div class="df">
-      ${b.statut === "annule" ? `<button class="btn ghost" data-act="reactiver">Réactiver</button>` : `<button class="btn danger" data-act="annuler">Annuler le bon</button>`}
+      ${b.statut === "annule" ? `<button class="btn danger" data-act="supprimer">Supprimer définitivement</button><button class="btn ghost" data-act="reactiver">Réactiver</button>` : `<button class="btn danger" data-act="annuler">Annuler le bon</button>`}
       <button class="btn ghost" data-act="edit">Modifier</button>
-      <button class="btn" data-act="print">Imprimer le bon</button>
+      <button class="btn" data-act="print">Imprimer ou envoyer</button>
     </div>`;
   $("#useForm")?.addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -212,6 +214,46 @@ function openView(id, keepOpen) {
     try { await ctx.store.patch(C, b.id, patch); toast("Utilisation enregistrée"); } catch (e) { toast("Erreur : " + e.message); }
   });
   if (!keepOpen && !d.open) d.showModal();
+}
+
+/* Barre du haut de la page du bon : imprimer, PDF prêt à imprimer, e-mail Gmail pré-rempli (le PDF est à joindre) */
+function barre(b, titre) {
+  const e = encodeURIComponent, g = settings().dayspa.gmail, to = /@/.test(b.acheteurContact || "") ? b.acheteurContact.trim() : "";
+  const fichier = `Bon cadeau Domaine La Grange ${b.code}.pdf`;
+  const su = `Votre bon cadeau - ${titre} - Domaine La Grange Ungersheim`;
+  const body = `Bonjour,\n\nVous trouverez en pièce jointe votre bon cadeau « ${titre} » (n° ${b.code}), prêt à être imprimé : format A4 paysage, recto-verso.\n\nIl est valable jusqu'au ${dateFr(b.validJusquau)}. Pour réserver votre moment : 07.83.35.44.66 ou contact@la-grange.alsace.\n\nMerci pour votre confiance et au plaisir de vous accueillir au Domaine La Grange.\n\nRoxane et Amaury`;
+  const url = `https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + e(g) : ""}&to=${e(to)}&su=${e(su)}&body=${e(body)}`;
+  const J = x => JSON.stringify(x).replace(/</g, "\\u003c");
+  return `<div class="bar" id="bar"><button onclick="print()">Imprimer</button> <button onclick="pdf()">Télécharger le PDF</button> <button onclick="mail()">Envoyer par e-mail</button>
+    <div id="msg" style="margin-top:8px;color:#555">A4 paysage, recto-verso (bord court), sans marges. « Envoyer par e-mail » ouvre Gmail et télécharge le PDF : il reste à le joindre au message.</div></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script>
+  async function pdf() {
+    const m = document.getElementById("msg"); m.textContent = "Création du PDF…";
+    try {
+      if (!window.jspdf || !window.html2canvas) throw new Error("bibliothèque PDF injoignable");
+      await document.fonts.ready;
+      const doc = new jspdf.jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+      const pages = [...document.querySelectorAll(".p")];
+      for (let i = 0; i < pages.length; i++) {
+        const c = await html2canvas(pages[i], { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
+        if (i) doc.addPage();
+        doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 297, 210);
+      }
+      doc.save(${J(fichier)});
+      m.textContent = "PDF téléchargé : « " + ${J(fichier)} + " »" + ${J(to ? "" : ". Pensez à mettre l'adresse du client dans Gmail.")};
+    } catch (err) { m.textContent = "Le PDF n'a pas pu être créé (" + err.message + "). Utilisez Imprimer puis « Enregistrer au format PDF »."; }
+  }
+  function mail() { window.open(${J(url)}, "_blank"); pdf(); }
+  </script>`;
+}
+/* La page du bon s'ouvre dans un nouvel onglet (page autonome, comme un vrai fichier) */
+function ouvrir(html) {
+  const u = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const w = window.open(u, "_blank");
+  if (!w) toast("Autorisez les fenêtres pop-up pour imprimer.");
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 
 /* ---------- impression d'un bon formule : modèle Canva (A4 paysage, couverture + intérieur) ---------- */
@@ -229,18 +271,16 @@ function printFormule(b) {
   const offre = b.de ? `${esc(b.de)}, ${plusieurs ? "ont" : "a"} le plaisir de vous offrir un moment privilégié au Domaine La Grange à Ungersheim${b.message ? ` et ${plusieurs ? "ont" : "a"} tenu à vous passer ce message :` : "."}`
     : `Le Domaine La Grange a le plaisir de vous offrir un moment privilégié${b.message ? " et vous passe ce message :" : "."}`;
   const boxes = F.inclus.map(t => `<div class="box">${t}</div>`).join("");
-  const w = window.open("", "_blank");
-  if (!w) return toast("Autorisez les fenêtres pop-up pour imprimer.");
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon cadeau ${esc(b.code)} - ${esc(titreFormule(b.formule, n))}</title>
+  ouvrir(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon cadeau ${esc(b.code)} - ${esc(titreFormule(b.formule, n))}</title>
   <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>@page{size:A4 landscape;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Quicksand,sans-serif;color:#1f1f1f;background:#eee;letter-spacing:.4px}
   .p{width:297mm;height:210mm;position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;page-break-after:always;display:grid;grid-template-columns:1fr 1fr}
   .p:last-child{page-break-after:auto}.half{position:relative;display:flex;flex-direction:column}
   .fold{position:absolute;left:50%;width:1px;height:16px;background:#c9c9c9}
   .box{background:${acc};color:#fff;text-align:center;font-size:15.5px;line-height:1.5;padding:15px 18px;min-height:64px;display:flex;align-items:center;justify-content:center}
-  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer}
+  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer;margin:0 3px}
   @media print{body{background:#fff}.p{margin:0}.bar{display:none}}</style></head><body>
-  <div class="bar"><button onclick="print()">Imprimer</button> &nbsp; A4 paysage, recto-verso (bord court), sans marges</div>
+${barre(b, titreFormule(b.formule, n))}
   <div class="p"><div class="fold" style="top:0"></div><div class="fold" style="bottom:0"></div>
     <div class="half" style="align-items:center;justify-content:center;padding:40px 24px">
       ${logo}
@@ -278,7 +318,7 @@ function printFormule(b) {
       <div style="font-size:11.5px;line-height:1.6;color:#2b2b2b;padding:0 6px">${F.cond(n).replace("{V}", V)}</div>
     </div>
   </div></body></html>`);
-  w.document.close();
+  
 }
 
 /* ---------- impression : modèle « Carte cadeau Domaine La Grange » (A4 paysage, recto + intérieur) ---------- */
@@ -287,17 +327,15 @@ function printCard(b) {
   const logo = (sz, sw) => `<svg width="${sz}" height="${sz}" viewBox="0 0 60 60"><g fill="none" stroke="${acc}" stroke-width="${sw}"><rect x="2" y="2" width="56" height="56"/><line x1="30" y1="2" x2="30" y2="58"/><line x1="2" y1="34" x2="58" y2="34"/><line x1="30" y1="2" x2="7" y2="58"/><line x1="30" y1="2" x2="53" y2="58"/></g></svg>`;
   const lines = "background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 49px,#e3d6cb 49px,#e3d6cb 50px)";
   const val = b.type === "montant" ? eur(b.montant) : esc(b.prestation);
-  const w = window.open("", "_blank");
-  if (!w) return toast("Autorisez les fenêtres pop-up pour imprimer.");
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Carte cadeau ${esc(b.code)}</title>
+  ouvrir(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Carte cadeau ${esc(b.code)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600&display=swap" rel="stylesheet">
   <style>@page{size:A4 landscape;margin:0}body{margin:0;font-family:Quicksand,sans-serif;color:#2b2b2b;background:#eee}
   .p{width:297mm;height:210mm;position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;page-break-after:always}
   .in{position:absolute;inset:0;transform-origin:0 0;transform:scale(calc(297 / 297))}
   .a{position:absolute}.fold{position:absolute;left:50%;width:1px;height:18px;background:#b9b9b9}
   @media print{body{background:#fff}.p{margin:0}.bar{display:none}}
-  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer}</style></head><body>
-  <div class="bar"><button onclick="print()">Imprimer</button> &nbsp; A4 paysage, recto-verso (bord court), sans marges</div>
+  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer;margin:0 3px}</style></head><body>
+${barre(b, b.type === "montant" ? "Carte cadeau " + eur(b.montant) : (b.prestation || "Carte cadeau"))}
   <div class="p"><svg class="a" style="left:0;top:0" width="100%" height="100%" viewBox="0 0 1123 794" preserveAspectRatio="none">
     <rect x="0" y="170" width="1123" height="14" fill="${acc}"/><rect x="0" y="640" width="1123" height="14" fill="${acc}"/><rect x="984" y="0" width="14" height="794" fill="${acc}"/></svg>
     <svg class="a" style="left:81.5%;top:17.1%" width="150" height="130" viewBox="0 0 150 130"><g fill="none" stroke="${acc}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"><path d="M75 42 C 48 4, 8 8, 18 40 C 26 64, 56 56, 75 42 Z"/><path d="M75 42 C 102 4, 142 8, 132 40 C 124 64, 94 56, 75 42 Z"/><path d="M75 42 L 46 112"/><path d="M75 42 L 108 118"/></g><circle cx="75" cy="42" r="10" fill="${acc}"/></svg>
@@ -326,7 +364,7 @@ function printCard(b) {
       <div style="display:flex;flex-direction:column;gap:14px;align-items:center"><div style="font-size:15px;line-height:1.6;color:#444;max-width:400px">À utiliser sur notre boutique en ligne, nos séjours et nos formules spa : il suffit d'indiquer ce code au moment de réserver.</div><div style="font-size:12px;letter-spacing:4px;color:#555">DOMAINE LA GRANGE · UNGERSHEIM</div></div>
     </div>
   </div></body></html>`);
-  w.document.close();
+  
 }
 
 async function onClick(ev) {
@@ -341,7 +379,14 @@ async function onClick(ev) {
       case "view": openView(b.dataset.id); break;
       case "edit": openForm(st.viewing); break;
       case "print": FORMULES[cur.formule] ? printFormule(cur) : printCard(cur); break;
-      case "annuler": await S.patch(C, cur.id, { statut: "annule" }); toast("Bon annulé"); break;
+      case "annuler": await S.patch(C, cur.id, { statut: "annule" }); toast("Bon annulé. Vous le retrouvez dans « Annulés », d'où vous pouvez le supprimer."); break;
+      case "supprimer": if (!confirm(`Supprimer définitivement le bon ${cur.code} ? Il disparaîtra aussi des récaps.`)) break; await S.del(C, cur.id); $("#bDlg").close(); st.viewing = null; toast("Bon supprimé"); break;
+      case "purge": {
+        const ann = S.list(C).filter(x => x.statut === "annule");
+        if (!ann.length || !confirm(`Supprimer définitivement ${ann.length} bon(s) annulé(s) ? Ils disparaîtront aussi des récaps.`)) break;
+        for (const x of ann) await S.del(C, x.id);
+        toast(`${ann.length} bon(s) supprimé(s)`); break;
+      }
       case "reactiver": await S.patch(C, cur.id, { statut: "actif" }); toast("Bon réactivé"); break;
       case "delUse": { const u = [...(cur.utilisations || [])]; u.splice(+b.dataset.i, 1); await S.patch(C, cur.id, { utilisations: u, statut: cur.statut === "utilise" ? "actif" : cur.statut }); break; }
       case "export": {
