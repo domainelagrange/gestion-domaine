@@ -235,3 +235,6 @@ dialog .df{display:flex;gap:10px;justify-content:flex-end;padding:14px 20px;bord
 #toast.show{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 @media print{.side,#toast{display:none!important}.shell{display:block}}
+.filtres{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:12px;padding:12px 14px}
+.filtres label.f{display:flex;flex-direction:column;gap:4px;font-size:.85rem;min-width:150px;margin:0}
+.filtres label.f input,.filtres label.f select{width:auto}
