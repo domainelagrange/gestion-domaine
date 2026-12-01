@@ -32,7 +32,7 @@ function model() {
   const c = calc(), known = [], ask = [], rk = sizes(D.r), ck = sizes(D.c);
   if (D.ask.r) ask.push(["Taille des peignoirs", "M / L / XL"]); else if (rk) known.push(["Peignoirs", rk]);
   if (D.ask.c) ask.push(["Taille des chaussons", "M / L / XL"]); else if (ck) known.push(["Chaussons", ck]);
-  if (!D.ask.t && D.temp) known.push(["Température du sauna", D.temp + " °C"]);
+  if (!D.ask.t && D.temp) known.push(D.temp === "non" ? ["Sauna", "non souhaité"] : ["Température du sauna", D.temp + " °C"]);
   return { c, known, ask, askT: D.ask.t, salut: (D.civ || "Madame") + (D.nom.trim() ? " " + D.nom.trim() : "") + ",",
     intro: ["Merci pour votre réservation.", "Nous nous engageons à vous offrir la meilleure expérience possible.", "Si vous avez des questions, n'hésitez pas à nous contacter."],
     formule: NOMS[D.f], date: dfmt(D.date), h1: hfmt(D.h1), h2: hfmt(D.h2),
@@ -127,7 +127,7 @@ export default {
           <div class="dsitem" id="itR"><div class="ih"><b>Peignoirs</b><label class="ask"><input type="checkbox" id="askR"> À demander</label></div><div class="sizes" id="szR"></div></div>
           <div class="dsitem" id="itC"><div class="ih"><b>Chaussons</b><label class="ask"><input type="checkbox" id="askC"> À demander</label></div><div class="sizes" id="szC"></div></div>
           <div class="dsitem" id="itT"><div class="ih"><b>Température du sauna</b><label class="ask"><input type="checkbox" id="askT"> À demander</label></div>
-            <div class="rchips">${[65, 70, 80, 90].map(t => `<label class="rchip"><input type="radio" name="temp" value="${t}">${t} °C</label>`).join("")}<label class="rchip other" id="otherChip">Autre <input type="number" id="tempO" min="40" max="110" placeholder="75" aria-label="Autre température"> °C</label></div></div>
+            <div class="rchips">${[65, 70, 80, 90].map(t => `<label class="rchip"><input type="radio" name="temp" value="${t}">${t} °C</label>`).join("")}<label class="rchip"><input type="radio" name="temp" value="non">Pas de sauna</label><label class="rchip other" id="otherChip">Autre <input type="number" id="tempO" min="40" max="110" placeholder="75" aria-label="Autre température"> °C</label></div></div>
         </section>
         <section class="card form" id="secAc"><h2>Acompte</h2>
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)"><label class="f">Montant de l'acompte<input type="text" inputmode="decimal" id="acompteManuel" data-k="acompteManuel"></label>
@@ -369,7 +369,7 @@ function drawFiche(keep) {
         <dt>Contact</dt><dd>${esc([r.email, r.tel].filter(Boolean).join(" · ") || "—")}</dd>
         <dt>Tarif</dt><dd class="num">${eur(e.total)}${g && !e.old ? ` · acompte ${eur(e.ac)}` : ""}</dd>
         ${r.importe ? `<dt>Règlement noté</dt><dd>${esc(r.reglement || "—")}</dd>` : `
-        <dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd><dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
+        <dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd><dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp === "non" ? "pas de sauna" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
         <dt>Mail</dt><dd>${r.mailCopieLe ? "copié le " + dateShort(r.mailCopieLe.slice(0, 10)) : "pas encore envoyé"}</dd>`}
         ${r.note ? `<dt>Petit mot</dt><dd>${esc(r.note)}</dd>` : ""}
       </dl>
