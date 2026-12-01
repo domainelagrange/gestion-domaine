@@ -234,21 +234,31 @@ export function remplissage(sejours, P, year) {
   return out;
 }
 
-/* ---------- spa (Day Spa de l'appli) ---------- */
-export function spaParMois(dayspa, P, year) {
+/* ---------- spa (Day Spa de l'appli) et bons cadeaux ----------
+  Bons « prestation » : comptés au mois de la vente (HT, taux du Day Spa) ; la part d'un Day Spa réglée avec n'est pas recomptée.
+  Cartes « montant » : comptées quand elles servent. Day Spa : la part réglée par la carte reste dans le CA du spa.
+  Séjour : déjà dans le montant eviivo. Reste jamais utilisé : compté au mois de l'expiration.
+  Un bon offert ne rapporte rien : la part d'un Day Spa réglée avec n'est jamais comptée. */
+const vendu = b => b.paiement !== "Offert" && b.statut !== "annule";
+export function spaParMois(dayspa, P, year, bons = []) {
   const rows = Array(12).fill(0), Y = String(year);
+  const carte = new Set(bons.filter(b => b.type === "montant" && vendu(b) && b.code).map(b => b.code));
   for (const r of dayspa) {
     if (r.statut === "annule" || !(r.date || "").startsWith(Y)) continue;
-    rows[+r.date.slice(5, 7) - 1] += ((Number(r.total) || 0) - (Number(r.partBon) || 0)) / (1 + P.tvaSpa);
+    const pb = r.bonCode && carte.has(r.bonCode) ? 0 : Number(r.partBon) || 0;
+    rows[+r.date.slice(5, 7) - 1] += ((Number(r.total) || 0) - pb) / (1 + P.tvaSpa);
   }
   return rows.map(r2);
 }
-/* Bons cadeaux : au mois de la vente, au prix payé, hors TVA (taux du Day Spa) */
-export function bonsParMois(bons, year, P = DEF_PARAMS) {
+export function bonsParMois(bons, year, P = DEF_PARAMS, today = new Date().toISOString().slice(0, 10)) {
   const rows = Array(12).fill(0), Y = String(year);
   for (const b of bons) {
-    if (b.statut === "annule" || b.paiement === "Offert" || !(b.achatLe || "").startsWith(Y)) continue;
-    rows[+b.achatLe.slice(5, 7) - 1] += (Number(b.prix ?? b.montant) || 0) / (1 + P.tvaSpa);
+    if (!vendu(b)) continue;
+    if (b.type === "montant") {
+      const exp = b.validJusquau || ""; if (!exp.startsWith(Y) || exp >= today || b.statut === "utilise") continue;
+      const val = Number(b.montant) || 0, reste = val - (b.utilisations || []).reduce((s, u) => s + (Number(u.montant) || 0), 0);
+      if (reste > 0.005 && val) rows[+exp.slice(5, 7) - 1] += reste * (Number(b.prix ?? val) || 0) / val / (1 + P.tvaSpa);
+    } else if ((b.achatLe || "").startsWith(Y)) rows[+b.achatLe.slice(5, 7) - 1] += (Number(b.prix) || 0) / (1 + P.tvaSpa);
   }
   return rows.map(r2);
 }

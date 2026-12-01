@@ -81,7 +81,7 @@ function drawTdb() {
   const totRow = { ents: Object.fromEntries(ents.map(e => [e.id, sum(T.mois.map(m => m.ents[e.id]))])), spa: sum(T.mois.map(m => m.spa)), bons: sum(T.mois.map(m => m.bons)), total: tot };
   const objT = sum(O.obj || []);
   h += `</tbody><tfoot>${ligne("Total", totRow, totN1, objT).replace(/<tr class="">/, "<tr>")}</tfoot></table></div>
-    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20), sans la part réglée par un bon cadeau. Bons cadeaux : au mois de la vente, au prix payé, hors TVA (÷ 1,20).</p>`;
+    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20). Bons prestation : au mois de la vente, hors TVA (÷ 1,20), et pas recomptés au Day Spa. Cartes cadeaux montant : comptées quand elles servent (dans le Day Spa ou le séjour), et le reste jamais utilisé au mois de l'expiration.</p>`;
   /* détail par logement */
   const de = P.ents.find(e => e.id === st.detEnt) || P.ents[0], D = T.detail[de.id], D1 = N1.detail[de.id];
   h += `<section class="sec" style="margin-top:22px"><div class="sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Détail par logement</h2>
