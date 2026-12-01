@@ -1,8 +1,8 @@
 /* Service worker : rend l'appli installable et la fait démarrer même hors connexion.
    Stratégie « réseau d'abord » pour les fichiers de l'appli : une mise à jour publiée
    est prise en compte au prochain lancement, sans rien réinstaller. */
-const CACHE = "lagrange-v17";
-const CORE = ["./", "index.html", "css/app.css", "js/app.js", "js/util.js", "js/store.js", "js/config.js", "js/settings.js",
+const CACHE = "lagrange-v18";
+const CORE = ["./", "index.html", "css/app.css", "js/app.js", "js/util.js", "js/store.js", "js/config.js", "js/settings.js", "js/push.js",
   "js/tabs/accueil.js", "js/tabs/menage.js", "js/tabs/bons.js", "js/tabs/dayspa.js", "js/tabs/ca.js", "js/tabs/equipe.js", "js/ca/calc.js", "js/ca/eviivo.js", "js/ca/data.js", "js/ca/classeur.js",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "img/logo-domaine.jpg",
   "img/photo-express.jpg", "img/photo-relaxation.jpg", "img/photo-detente.jpg", "img/photo-privilege.jpg"];
@@ -21,4 +21,22 @@ self.addEventListener("fetch", e => {
       return res;
     }).catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
   );
+});
+
+/* Notifications (planning ménage) */
+self.addEventListener("push", e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Domaine La Grange", {
+    body: d.body || "", icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: d.tag, renotify: !!d.tag,
+    data: { url: new URL(d.url || "./#menage", self.registration.scope).href }
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = e.notification.data && e.notification.data.url || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    const w = list.find(c => c.url.startsWith(self.registration.scope));
+    if (w) { w.navigate(url).catch(() => { }); return w.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

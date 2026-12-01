@@ -23,6 +23,7 @@ Ajouter un onglet : une ligne dans `TABS` (`js/app.js`) et un fichier dans `js/t
 - Avec Supabase renseigné dans `js/config.js`, elle passe en **mode partagé** : connexion par e-mail,
   synchronisation en temps réel entre tous les postes.
 - Base de données : `supabase/schema.sql` (à exécuter une fois dans le SQL Editor de Supabase).
+- Notifications ménage : `supabase/push.sql` (table des appareils abonnés + déclencheur) et la fonction `supabase/functions/notify-menage` (secrets VAPID_PUBLIC, VAPID_PRIVATE, PUSH_KEY ; la même PUSH_KEY dans le coffre Supabase sous le nom push_key).
   Le premier compte créé devient « Gestion » ; les suivants attendent d'être validés dans « Équipe & réglages ».
 
 ## Essayer en local

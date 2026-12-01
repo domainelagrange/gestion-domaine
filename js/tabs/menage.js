@@ -2,6 +2,7 @@
 import { $, $$, esc, ymd, parseD, todayS, addDays, monthKey, monthLabel, dayLabel, dayLong, eur, hfmt, initials,
   holidayName, isWE, isSpecial, toast, download, csv, monthNav } from "../util.js";
 import { settings, saveSettings, replaceSetting } from "../settings.js";
+import { push } from "../push.js";
 
 const CATS = {
   semaine: { label: "Ménage semaine", short: "Semaine" },
@@ -24,10 +25,12 @@ export default {
     st = { sub: owner() ? "heures" : "saisir", month: firstOfMonth(new Date()), cal: firstOfMonth(new Date()), selDay: todayS(), open: null, confirm: null, editing: null, formCat: "semaine", prefill: null };
     el.innerHTML = `
       <div class="page-head"><div><h1>Ménage</h1><p class="sub">${owner() ? "Heures des intervenant(e)s, planning des prestations et tarifs." : "Notez vos heures et choisissez vos prestations."}</p></div></div>
+      <div id="mPush"></div>
       <div class="subtabs" id="mSub"></div>
       <div id="mBody" class="sec"></div>`;
     el.addEventListener("click", onClick);
-    drawSub();
+    $("#mPush").addEventListener("click", onPush);
+    drawSub(); drawPush();
   },
   update(cols) {
     if (!root) return;
@@ -402,6 +405,37 @@ async function onClick(ev) {
     }
   } catch (e) { errToast(e); }
 }
+/* ---------- notifications ---------- */
+const PUSH_WHAT = () => owner() ? "quand une prestation est prise ou libérée" : "dès qu'une nouvelle prestation est proposée";
+async function drawPush() {
+  const el = $("#mPush"); if (!el) return;
+  const s = await push.state();
+  let hide = false; try { hide = localStorage.getItem("lg-push-hide") === "1"; } catch (e) { }
+  if (s === "unsupported" || (hide && s !== "on")) { el.innerHTML = ""; return; }
+  const x = `<button class="linkbtn" data-p="hide" aria-label="Masquer">Masquer</button>`;
+  el.innerHTML = s === "on"
+    ? `<p class="muted small" style="margin:0">🔔 Notifications activées sur cet appareil. <button class="linkbtn" data-p="off">Les couper</button></p>`
+    : s === "ios-install"
+      ? `<div class="note">Pour être prévenu(e) ${PUSH_WHAT()} sur l'iPhone, ajoutez d'abord l'appli à l'écran d'accueil (Partager, puis « Sur l'écran d'accueil »), et ouvrez-la depuis l'icône. ${x}</div>`
+      : s === "denied"
+        ? `<div class="note">Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur pour être prévenu(e) ${PUSH_WHAT()}. ${x}</div>`
+        : `<div class="card" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px"><span><b>Être prévenu(e)</b> ${PUSH_WHAT()}.</span><span style="display:flex;gap:10px;align-items:center"><button class="btn sm" data-p="on">Activer les notifications</button>${x}</span></div>`;
+}
+async function onPush(ev) {
+  const b = ev.target.closest("[data-p]"); if (!b) return;
+  const a = b.dataset.p;
+  if (a === "hide") { try { localStorage.setItem("lg-push-hide", "1"); } catch (e) { } return drawPush(); }
+  b.disabled = true;
+  try {
+    if (a === "on") {
+      const r = await push.enable();
+      toast(r === "granted" ? "Notifications activées sur cet appareil" : r === "denied" ? "Notifications refusées. Vous pouvez les autoriser dans les réglages du navigateur." : "Notifications non activées.");
+    }
+    if (a === "off") { await push.disable(); toast("Notifications coupées sur cet appareil"); }
+  } catch (e) { console.error(e); toast("Impossible de changer les notifications sur cet appareil."); }
+  drawPush();
+}
+
 function exportMonth() {
   const es = inMonth(allHours(), st.month).sort((a, b) => (a.person || "").localeCompare(b.person || "") || a.date.localeCompare(b.date));
   if (!es.length) return toast("Aucune heure ce mois-ci");
