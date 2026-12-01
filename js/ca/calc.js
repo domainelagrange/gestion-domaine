@@ -14,8 +14,8 @@ export const DEF_PARAMS = {
   tva: 0.10, tvaSpa: 0.20,
   debutEviivo: "2025-01-01",
   taxe: {
-    2025: { grange: 2.42, inspiration: 0.88, onirique: 2.42 },
-    2026: { grange: 2.42, inspiration: 0.88, onirique: 2.42 }
+    2025: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 },
+    2026: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 }
   },
   ents: [
     { id: "grange", nom: "La Grange", gite: true, ouverture: "2019-06-06" },
@@ -24,7 +24,8 @@ export const DEF_PARAMS = {
       { id: "Train", nom: "Train", ouverture: "2023-06-01" },
       { id: "Textile", nom: "Textile", ouverture: "2023-06-01" },
       { id: "Jouet", nom: "Jouet", ouverture: "2026-12-01" }] },
-    { id: "onirique", nom: "L'Onirique", gite: true, ouverture: "2026-12-01" }
+    { id: "onirique", nom: "L'Onirique", gite: true, ouverture: "2026-12-01" },
+    { id: "authentique", nom: "L'Authentique", gite: true, ouverture: "2027-01-01" }   // date à confirmer
   ],
   etabs: {}        // nom d'établissement eviivo -> id de logement, quand il n'est pas reconnu tout seul
 };
@@ -34,6 +35,10 @@ export function mergeParams(over) {
   const out = structuredClone(DEF_PARAMS);
   for (const k in over || {}) {
     if (k === "taxe") { for (const y in over.taxe) out.taxe[y] = { ...(out.taxe[y] || {}), ...over.taxe[y] }; }
+    else if (k === "ents" && Array.isArray(over.ents)) { // logements ajoutés depuis l'enregistrement des réglages : on les garde
+      const ids = new Set(over.ents.map(e => e.id));
+      out.ents = [...over.ents.map(e => { const d = DEF_PARAMS.ents.find(x => x.id === e.id); return d?.chambres && e.chambres ? { ...e, chambres: [...e.chambres, ...d.chambres.filter(c => !e.chambres.some(x => x.id === c.id))] } : e; }), ...DEF_PARAMS.ents.filter(e => !ids.has(e.id))];
+    }
     else out[k] = isObj(out[k]) && isObj(over[k]) ? { ...out[k], ...over[k] } : over[k];
   }
   return out;
@@ -81,6 +86,7 @@ export function entDe(etab, P) {
   const s = strip(etab);
   if (!s) return null;
   if (s.includes("onirique")) return "onirique";
+  if (s.includes("authentique")) return "authentique";
   if (s.includes("chambre") || s.includes("inspiration")) return "inspiration";
   if (s.includes("grange")) return "grange";
   return null;

@@ -56,12 +56,14 @@ const entsActifs = year => P.ents.filter(e => {
   const ouv = e.ouverture || (e.chambres || []).map(c => c.ouverture).sort()[0] || "";
   return !ouv || ouv.slice(0, 4) <= String(year);
 });
+/* Les nouveaux logements n'apparaissent qu'une fois qu'ils ont des chiffres */
+const nouveau = e => !["grange", "inspiration"].includes(e.id);
 const chNom = ch => ch === "Gite" ? "Gîte entier" : (P.ents.find(e => e.id === "inspiration")?.chambres || []).find(c => c.id === ch)?.nom || ch || "";
 
 /* ===== Tableau de bord ===== */
 function drawTdb() {
   const y = st.year, T = totauxAnnee(ctx.store, y, P), N1 = totauxAnnee(ctx.store, y - 1, P), O = objectifs(ctx.store)[y] || {};
-  const ents = entsActifs(y).filter(e => e.id !== "onirique" || T.mois.some(m => m.ents.onirique));
+  const ents = entsActifs(y).filter(e => !nouveau(e) || T.mois.some(m => m.ents[e.id]));
   const now = new Date(), ecoules = y < now.getFullYear() ? 12 : y === now.getFullYear() ? now.getMonth() + 1 : 0;
   const tot = r2(sum(T.mois.map(m => m.total))), totN1 = r2(sum(N1.mois.map(m => m.total)));
   const aDate = r2(sum(T.mois.slice(0, ecoules).map(m => m.total))), aDateN1 = r2(sum(N1.mois.slice(0, ecoules).map(m => m.total)));
@@ -75,7 +77,7 @@ function drawTdb() {
     <div class="kpi"><span class="l">Pénalités d'annulation</span><span class="v num">${eur0(T.mois[12].total)}</span><span class="s">comptées à part, sur l'année</span></div></div>
     ${srcNote.length ? `<p class="note info">${esc(srcNote.join(", "))} : chiffres mensuels repris des anciens tableaux pour ${y}.</p>` : ""}
     <div class="tablewrap card" style="padding:0;margin-top:14px"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}<th class="r">Day Spa HT</th>${hasBons ? `<th class="r">Bons cadeaux</th>` : ""}<th class="r">Total</th><th class="r">${y - 1}</th><th class="r">Écart</th><th class="r">Objectif</th><th class="r">Reste à faire</th></tr></thead><tbody>`;
-  const ligne = (lbl, m, n1, obj, cls = "") => `<tr class="${cls}"><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(m.ents[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(m.spa)}</td>${hasBons ? `<td class="r num">${eur(m.bons)}</td>` : ""}<td class="r num"><b>${eur(m.total)}</b></td><td class="r num muted">${eur(n1)}</td><td class="r num" style="color:${m.total - n1 >= 0 ? "var(--ok)" : "var(--danger)"}">${m.total - n1 >= 0 ? "+" : ""}${eur(m.total - n1)}</td><td class="r num">${obj ? eur0(obj) : "—"}</td><td class="r num">${obj ? (m.total >= obj ? `<span class="pill ok">atteint</span>` : eur0(obj - m.total)) : "—"}</td></tr>`;
+  const ligne = (lbl, m, n1, obj, cls = "") => `<tr class="${cls}"><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(m.ents[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(m.spa)}</td>${hasBons ? `<td class="r num">${eur(m.bons)}</td>` : ""}<td class="r num"><b>${eur(m.total)}</b></td><td class="r num muted">${eur(n1)}</td><td class="r num" style="color:${m.total - n1 >= 0 ? "var(--ok)" : "var(--danger)"}">${m.total - n1 >= 0 ? "+" : ""}${eur(m.total - n1)}</td><td class="r num">${obj ? eur0(obj) : "—"}</td><td class="r num">${obj ? (m.total >= obj ? `<span style="color:var(--ok);font-weight:600">+${eur0(m.total - obj)}</span>` : eur0(obj - m.total)) : "—"}</td></tr>`;
   T.mois.slice(0, 12).forEach((m, i) => h += ligne(MOIS[i], m, N1.mois[i].total, Number(O.obj?.[i]) || 0));
   h += ligne("Pénalités d'annulation", T.mois[12], N1.mois[12].total, 0, "muted");
   const totRow = { ents: Object.fromEntries(ents.map(e => [e.id, sum(T.mois.map(m => m.ents[e.id]))])), spa: sum(T.mois.map(m => m.spa)), bons: sum(T.mois.map(m => m.bons)), total: tot };
@@ -85,7 +87,7 @@ function drawTdb() {
   /* détail par logement */
   const de = P.ents.find(e => e.id === st.detEnt) || P.ents[0], D = T.detail[de.id], D1 = N1.detail[de.id];
   h += `<section class="sec" style="margin-top:22px"><div class="sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Détail par logement</h2>
-    <div class="seg">${P.ents.map(e => `<button data-act="detEnt" data-k="${e.id}" aria-pressed="${e.id === de.id}">${esc(e.nom)}</button>`).join("")}</div></div>
+    <div class="seg">${entsActifs(y).map(e => `<button data-act="detEnt" data-k="${e.id}" aria-pressed="${e.id === de.id}">${esc(e.nom)}</button>`).join("")}</div></div>
     ${T.src[de.id] === "historique" ? `<p class="note info">Pour ${y}, seuls les totaux mensuels de ${esc(de.nom)} sont connus (anciens tableaux).</p>` : ""}
     <div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th><th class="r">Résas</th><th class="r">Nuits</th><th class="r">Nuitées</th><th class="r">Facturé</th><th class="r">Commissions</th><th class="r">Frais carte</th><th class="r">Taxe séjour</th><th class="r">TVA</th><th class="r">Net</th><th class="r">% charges</th><th class="r">Net / nuit</th><th class="r">Net ${y - 1}</th></tr></thead><tbody>`;
   const dl = (lbl, r, n1) => `<tr><td>${lbl}</td><td class="r num">${r.n || ""}</td><td class="r num">${r.nuits || ""}</td><td class="r num">${r.nuitees || ""}</td><td class="r num">${eur(r.montant)}</td><td class="r num">${eur(r.fraisSite)}</td><td class="r num">${eur(r.fraisCarte)}</td><td class="r num">${eur(r.taxe)}</td><td class="r num">${eur(r.tva)}</td><td class="r num"><b>${eur(r.net)}</b></td><td class="r num">${r.montant ? pct(1 - r.net / r.montant) : "—"}</td><td class="r num">${r.nuits ? eur(r.net / r.nuits) : "—"}</td><td class="r num muted">${eur(n1)}</td></tr>`;
@@ -95,13 +97,17 @@ function drawTdb() {
   h += `</tbody><tfoot>${dl("Total", DT, sum(D1.map(r => r.net)))}</tfoot></table></div></section>`;
   /* sources */
   const pc = parCanal(sejours(), P, y), keys = [...new Set([...CANAUX, ...Object.keys(pc)])].filter(k => pc[k]);
-  if (keys.length) {
-    const es = ents.filter(e => keys.some(k => pc[k][e.id]));
-    const totE = Object.fromEntries(es.map(e => [e.id, keys.reduce((a, k) => ({ n: a.n + (pc[k][e.id]?.n || 0), net: a.net + (pc[k][e.id]?.net || 0) }), { n: 0, net: 0 })]));
-    const gN = sum(Object.values(totE).map(t => t.n)), gNet = sum(Object.values(totE).map(t => t.net));
-    h += `<section class="sec" style="margin-top:22px"><h2>Sources des réservations</h2><div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Source</th>${es.map(e => `<th class="r">${esc(e.nom)}<br>séjours</th><th class="r">net</th>`).join("")}<th class="r">Total<br>séjours</th><th class="r">%</th><th class="r">net</th><th class="r">% du net</th></tr></thead><tbody>
-      ${keys.map(k => { const n = sum(es.map(e => pc[k][e.id]?.n)), net = sum(es.map(e => pc[k][e.id]?.net)); return `<tr><td>${esc(k)}</td>${es.map(e => `<td class="r num">${pc[k][e.id]?.n || ""}</td><td class="r num">${pc[k][e.id] ? eur0(pc[k][e.id].net) : ""}</td>`).join("")}<td class="r num">${n}</td><td class="r num">${pct(n / gN)}</td><td class="r num">${eur0(net)}</td><td class="r num">${pct(net / gNet)}</td></tr>`; }).join("")}
-      </tbody><tfoot><tr><td>Total</td>${es.map(e => `<td class="r num">${totE[e.id].n}</td><td class="r num">${eur0(totE[e.id].net)}</td>`).join("")}<td class="r num">${gN}</td><td class="r num">100 %</td><td class="r num">${eur0(gNet)}</td><td class="r num">100 %</td></tr></tfoot></table></div></section>`;
+  const table = (titre, get) => {
+    const rows = keys.map(k => ({ k, ...get(k) })).filter(r => r.n), N = sum(rows.map(r => r.n)), NET = sum(rows.map(r => r.net));
+    if (!N) return "";
+    return `<div><h3 style="margin:0 0 8px">${esc(titre)}</h3><div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Source</th><th class="r">Séjours</th><th class="r">%</th><th class="r">Net</th><th class="r">% du net</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.k)}</td><td class="r num">${r.n}</td><td class="r num">${pct(r.n / N)}</td><td class="r num">${eur0(r.net)}</td><td class="r num">${pct(r.net / NET)}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td>Total</td><td class="r num">${N}</td><td class="r num">100 %</td><td class="r num">${eur0(NET)}</td><td class="r num">100 %</td></tr></tfoot></table></div></div>`;
+  };
+  const parEnt = P.ents.map(e => table(e.nom, k => pc[k][e.id] || { n: 0, net: 0 })).filter(Boolean);
+  if (parEnt.length) {
+    const tous = parEnt.length > 1 ? table("Tous les logements", k => ({ n: sum(Object.values(pc[k]).map(v => v.n)), net: sum(Object.values(pc[k]).map(v => v.net)) })) : "";
+    h += `<section class="sec" style="margin-top:22px"><h2>Sources des réservations</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px">${parEnt.join("")}${tous}</div></section>`;
   }
   $("#caV").innerHTML = h;
 }
@@ -231,11 +237,11 @@ async function saveFiche() {
 function drawRemp() {
   const y = st.year, R = tauxAnnee(ctx.store, y, P), R1 = tauxAnnee(ctx.store, y - 1, P);
   const insp = P.ents.find(e => e.id === "inspiration"), rooms = (insp?.chambres || []).filter(c => !c.ouverture || c.ouverture.slice(0, 4) <= String(y));
-  const oni = P.ents.find(e => e.id === "onirique"), showOni = oni && (!oni.ouverture || oni.ouverture.slice(0, 4) <= String(y));
+  const gites = P.ents.filter(e => e.gite && e.id !== "grange" && (!e.ouverture || e.ouverture.slice(0, 4) <= String(y)));
   const moy = a => { const v = a.filter(x => x != null); return v.length ? sum(v) / v.length : null; };
-  let h = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th><th class="r">La Grange</th><th class="r">${y - 1}</th>${showOni ? `<th class="r">L'Onirique</th>` : ""}${rooms.map(c => `<th class="r">Ch. ${esc(c.nom)}</th>`).join("")}<th class="r">Chambres</th><th class="r">${y - 1}</th></tr></thead><tbody>`;
-  for (let i = 0; i < 12; i++) h += `<tr><td>${MOIS[i]}</td><td class="r num"><b>${pct(R.grange.taux[i])}</b></td><td class="r num muted">${pct(R1.grange.taux[i])}</td>${showOni ? `<td class="r num">${pct(R.onirique?.taux[i])}</td>` : ""}${rooms.map(c => `<td class="r num">${pct(R[c.id]?.taux[i])}</td>`).join("")}<td class="r num"><b>${pct(R.chambres.taux[i])}</b></td><td class="r num muted">${pct(R1.chambres.taux[i])}</td></tr>`;
-  h += `</tbody><tfoot><tr><td>Moyenne</td><td class="r num">${pct(moy(R.grange.taux))}</td><td class="r num">${pct(moy(R1.grange.taux))}</td>${showOni ? `<td class="r num">${pct(moy(R.onirique?.taux || []))}</td>` : ""}${rooms.map(c => `<td class="r num">${pct(moy(R[c.id]?.taux || []))}</td>`).join("")}<td class="r num">${pct(moy(R.chambres.taux))}</td><td class="r num">${pct(moy(R1.chambres.taux))}</td></tr></tfoot></table></div>
+  let h = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th><th class="r">La Grange</th><th class="r">${y - 1}</th>${gites.map(g => `<th class="r">${esc(g.nom)}</th>`).join("")}${rooms.map(c => `<th class="r">Ch. ${esc(c.nom)}</th>`).join("")}<th class="r">Chambres</th><th class="r">${y - 1}</th></tr></thead><tbody>`;
+  for (let i = 0; i < 12; i++) h += `<tr><td>${MOIS[i]}</td><td class="r num"><b>${pct(R.grange.taux[i])}</b></td><td class="r num muted">${pct(R1.grange.taux[i])}</td>${gites.map(g => `<td class="r num">${pct(R[g.id]?.taux[i])}</td>`).join("")}${rooms.map(c => `<td class="r num">${pct(R[c.id]?.taux[i])}</td>`).join("")}<td class="r num"><b>${pct(R.chambres.taux[i])}</b></td><td class="r num muted">${pct(R1.chambres.taux[i])}</td></tr>`;
+  h += `</tbody><tfoot><tr><td>Moyenne</td><td class="r num">${pct(moy(R.grange.taux))}</td><td class="r num">${pct(moy(R1.grange.taux))}</td>${gites.map(g => `<td class="r num">${pct(moy(R[g.id]?.taux || []))}</td>`).join("")}${rooms.map(c => `<td class="r num">${pct(moy(R[c.id]?.taux || []))}</td>`).join("")}<td class="r num">${pct(moy(R.chambres.taux))}</td><td class="r num">${pct(moy(R1.chambres.taux))}</td></tr></tfoot></table></div>
     <p class="muted small">Nuits réservées ÷ jours du mois (chambres : ÷ jours d'ouverture de chaque chambre). Le gîte entier L'Inspiration compte pour toutes les chambres. Moyenne de l'année = moyenne des mois.</p>`;
   const annees = (key, from) => {
     const ys = []; for (let a = from; a <= new Date().getFullYear() + 1; a++) ys.push(a);
@@ -281,7 +287,7 @@ function drawContrats() {
 function drawCaisse() {
   const y = String(st.year), pays = ctx.store.list(COL_PAY).filter(p => (p.date || "").startsWith(y) && p.caisse);
   const sejMap = new Map(sejours().map(s => [s.id, s]));
-  const ents = entsActifs(st.year).filter(e => e.id !== "onirique" || pays.some(p => (sejMap.get(p.resa)?.ent || p.ent) === "onirique"));
+  const ents = entsActifs(st.year).filter(e => !nouveau(e) || pays.some(p => (sejMap.get(p.resa)?.ent || p.ent) === e.id));
   const rows = MOIS.map(() => ({ esp: {}, spaEsp: 0, cheque: 0, ancv: 0, vir: 0 }));
   for (const p of pays) {
     const i = +p.date.slice(5, 7) - 1, cat = caisseCat(p.meth), e = sejMap.get(p.resa)?.ent || p.ent;
@@ -314,7 +320,7 @@ function drawImport() {
       <div id="impRes" style="margin-top:14px"></div>
     </section>
     <section class="card"><h3 style="margin-top:0">Les exports à faire dans eviivo</h3>
-      <p class="muted small">Pour chaque logement (La Grange, les chambres, puis L'Onirique) :</p>
+      <p class="muted small">Pour chaque logement (La Grange, les chambres, L'Onirique, L'Authentique) :</p>
       <ol class="small" style="padding-left:18px;line-height:1.55">
         <li><b>Toutes les réservations</b> (CSV) : dates d'arrivée, annulées incluses.</li>
         <li><b>Rapport OTA</b> : Check In From / To, tous les canaux, export Excel.</li>
