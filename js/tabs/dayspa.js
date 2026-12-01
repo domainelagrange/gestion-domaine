@@ -255,6 +255,13 @@ async function saveRes(silent) {
   try { await ctx.store.put(C, D.id, rec); if (!silent) toast("Réservation enregistrée"); render(); }
   catch (e) { toast("Enregistrement impossible : " + e.message); }
 }
+const HCOLS = [["date", "Date"], ["nom", "Client"], ["f", "Formule"], ["n", "Pers.", 1], ["total", "Tarif", 1], ["regl", "Acompte / règlement"], ["statut", "Statut"]];
+const HSORT = {
+  date: r => (r.date || "") + " " + (r.h1 || ""), nom: r => (r.nom || "").trim(), f: r => NOMS[r.f] || "", n: r => Number(r.n) || 0, total: r => Number(r.total) || 0,
+  regl: r => r.importe ? (r.reglement || "") : GRANGE(r.f) ? (r.acompteRecu ? "Acompte reçu" : "Acompte attendu") : "Sur place",
+  statut: r => r.statut === "annule" ? "Annulée" : r.partBon ? "Bon cadeau" : r.importe ? "Ancien tableau" : r.mailCopieLe ? "Mail envoyé" : "Mail à envoyer"
+};
+let hsort = null;
 function drawHist() {
   const el = $("#dsHist"); if (!el) return;
   const all = ctx.store.list(C).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -262,8 +269,11 @@ function drawHist() {
   const row = r => `<tr class="click" data-act="open" data-id="${r.id}"><td>${dateShort(r.date)} ${esc(r.h1 || "")}</td><td>${esc(r.nom || "")}</td><td>${esc(NOMS[r.f] || "")}</td><td class="r num">${r.n}</td><td class="r num">${eur(r.total)}</td>
     <td>${r.importe ? `<span class="small" title="${esc(r.reglement || "")}">${esc((r.reglement || "").slice(0, 28))}</span>` : GRANGE(r.f) ? (r.acompteRecu ? `<span class="pill ok">Acompte reçu</span>` : `<span class="pill wait">Acompte attendu</span>`) : `<span class="pill off">Sur place</span>`}</td>
     <td>${r.statut === "annule" ? `<span class="pill bad">Annulée</span>` : r.partBon ? `<span class="pill ok" title="${esc(r.bonCode || "")}">Bon cadeau${r.partBon < r.total ? " " + eur(r.partBon) : ""}</span>` : r.importe ? `<span class="pill off">Ancien tableau</span>` : r.mailCopieLe ? `<span class="pill ok">Mail envoyé</span>` : `<span class="pill wait">Mail à envoyer</span>`}</td></tr>`;
-  const table = (list, empty) => list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Date</th><th>Client</th><th>Formule</th><th class="r">Pers.</th><th class="r">Tarif</th><th>Acompte / règlement</th><th>Statut</th></tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>` : `<div class="card empty">${empty}</div>`;
-  el.innerHTML = `<div class="sec"><h2>À venir</h2>${table(avenir, "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${table(passe.slice(0, 600), "Rien pour l'instant.")}
+  const table = (list, empty) => list.length ? `<div class="tablewrap"><table class="t"><thead><tr>${HCOLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="hsort" data-k="${k}" aria-sort="${hsort?.k === k ? (hsort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${hsort?.k === k ? (hsort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>` : `<div class="card empty">${empty}</div>`;
+  const tri = list => { if (!hsort) return list; const { k, dir } = hsort, f = HSORT[k], vide = v => v === "" || v == null;
+    return [...list].sort((a, b) => { const x = f(a), y = f(b); if (vide(x) !== vide(y)) return vide(x) ? 1 : -1;
+      return dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { sensitivity: "base", numeric: true })); }); };
+  el.innerHTML = `<div class="sec"><h2>À venir</h2>${table(tri(avenir), "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${table(tri(passe).slice(0, 600), "Rien pour l'instant.")}
     <p class="muted small">Cliquez sur une ligne pour la rouvrir dans la fiche de confirmation.</p></div>`;
 }
 function onClick(ev) {
@@ -272,6 +282,7 @@ function onClick(ev) {
   if (a === "dsub") { root.querySelectorAll("#dsSub button").forEach(x => x.toggleAttribute("aria-current", x === b)); b.setAttribute("aria-current", "page"); $("#dsForm").hidden = b.dataset.k !== "form"; $("#dsHist").hidden = b.dataset.k !== "hist"; drawHist(); }
   if (a === "reset") { const f = D.f; D = blank(); D.f = f; D.h1 = S.debut[f] || ""; D.h2 = ""; autoEnd(); if (!GRANGE(f)) D.n = 1; fill(); render(); $("#nom").focus(); }
   if (a === "saveRes") saveRes(false);
+  if (a === "hsort") { const k = b.dataset.k; hsort = hsort?.k === k ? { k, dir: -hsort.dir } : { k, dir: 1 }; drawHist(); }
   if (a === "open") {
     const r = ctx.store.get(C, b.dataset.id); if (!r) return;
     D = { ...blank(), ...r }; delete D.owner; fill(); render();
