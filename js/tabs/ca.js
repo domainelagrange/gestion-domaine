@@ -425,8 +425,11 @@ async function lireFichiers(files) {
         continue;
       }
       if (/\.(csv|txt)$/i.test(f.name)) {
-        const buf = await f.arrayBuffer(); let txt;
-        try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); }
+        const buf = await f.arrayBuffer(), b = new Uint8Array(buf); let txt;
+        const nul = b.slice(0, 400).filter(x => x === 0).length;
+        if ((b[0] === 0xFF && b[1] === 0xFE) || (nul > 50 && b[1] === 0)) txt = new TextDecoder("utf-16le").decode(buf);
+        else if ((b[0] === 0xFE && b[1] === 0xFF) || (nul > 50 && b[0] === 0)) txt = new TextDecoder("utf-16be").decode(buf);
+        else try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); }
         sheets = [parseCSV(txt)];
       } else {
         const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
@@ -437,7 +440,8 @@ async function lireFichiers(files) {
       }
       let found = false;
       for (const rows of sheets) { const det = detect(rows); if (det) { lus.push({ name: f.name, rows, det }); found = true; break; } }
-      if (!found) lus.push({ name: f.name, err: "Ce fichier n'est pas reconnu comme un export eviivo (réservations, rapport OTA ou paiements)." });
+      if (!found) { const t = (sheets[0]?.slice(0, 3) || []).map(r => (r || []).filter(Boolean).slice(0, 8).join(" | ")).filter(Boolean).join(" / ").slice(0, 300);
+        lus.push({ name: f.name, err: "Ce fichier n'est pas reconnu comme un export eviivo (réservations, rapport OTA ou paiements)." + (t ? ` Début du fichier : « ${t} »` : "") }); }
     } catch (e) { lus.push({ name: f.name, err: "Lecture impossible : " + e.message }); }
   }
   st.imp = { files: lus }; analyser();
