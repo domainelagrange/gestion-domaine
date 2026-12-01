@@ -218,16 +218,16 @@ function drawPeriode() {
   if (!perOk()) { el.innerHTML = `<p class="muted">Choisissez une période et au moins un logement.</p>`; return; }
   const R = caPeriode(sejours(), P, st.per.du, st.per.au, st.per.ents), E = st.per.ents;
   const T = k => r2(sum(E.map(e => R[e][k])));
-  el.innerHTML = `<div class="tablewrap"><table class="t"><thead><tr><th>Logement</th><th class="r">Séjours</th><th class="r">Nuits</th><th class="r">CA TTC<br>nuits de la période</th><th class="r">dont taxe<br>de séjour</th><th class="r">Séjours<br>arrivés</th><th class="r">CA TTC<br>par arrivée</th></tr></thead><tbody>
-    ${E.map(e => `<tr><td>${esc(entNom(e))}</td><td class="r num">${R[e].n}</td><td class="r num">${R[e].nuits}</td><td class="r num"><b>${eur(R[e].prorata)}</b></td><td class="r num muted">${eur(R[e].taxeP)}</td><td class="r num">${R[e].nArr}</td><td class="r num">${eur(R[e].arrivee)}</td></tr>`).join("")}
-    </tbody>${E.length > 1 ? `<tfoot><tr><td>Total</td><td class="r num">${T("n")}</td><td class="r num">${T("nuits")}</td><td class="r num">${eur(T("prorata"))}</td><td class="r num">${eur(T("taxeP"))}</td><td class="r num">${T("nArr")}</td><td class="r num">${eur(T("arrivee"))}</td></tr></tfoot>` : ""}</table></div>
-    <p class="muted small">Séjours confirmés, montant facturé TTC (avec vos corrections). « Nuits de la période » : un séjour à cheval compte au prorata de ses nuits dans la période. « Par arrivée » : séjours arrivés dans la période, comptés en entier. Le détail séjour par séjour est dans le fichier.</p>`;
+  el.innerHTML = `<div class="tablewrap"><table class="t"><thead><tr><th>Logement</th><th class="r">Séjours arrivés</th><th class="r">Nuits</th><th class="r">CA TTC</th><th class="r">dont taxe de séjour</th></tr></thead><tbody>
+    ${E.map(e => `<tr><td>${esc(entNom(e))}</td><td class="r num">${R[e].nArr}</td><td class="r num">${R[e].nuitsA}</td><td class="r num"><b>${eur(R[e].arrivee)}</b></td><td class="r num muted">${eur(R[e].taxeA)}</td></tr>`).join("")}
+    </tbody>${E.length > 1 ? `<tfoot><tr><td>Total</td><td class="r num">${T("nArr")}</td><td class="r num">${T("nuitsA")}</td><td class="r num">${eur(T("arrivee"))}</td><td class="r num">${eur(T("taxeA"))}</td></tr></tfoot>` : ""}</table></div>
+    <p class="muted small">Séjours confirmés arrivés dans la période, comptés en entier (même s'ils se terminent après), montant facturé TTC avec vos corrections. Le détail séjour par séjour est dans le fichier.</p>`;
 }
 function csvPeriode() {
   if (!perOk()) return toast("Choisissez une période et au moins un logement");
   const R = caPeriode(sejours(), P, st.per.du, st.per.au, st.per.ents), n = v => typeof v === "number" ? String(v).replace(".", ",") : v;
-  const rows = [["Logement", "N°", "Client", "Chambre", "Arrivée", "Départ", "Canal", "Nuits du séjour", "Nuits dans la période", "Montant TTC", "CA TTC de la période", "Taxe de séjour"]];
-  st.per.ents.forEach(e => R[e].lignes.forEach(l => rows.push([entNom(e), l.id, l.client, chNom(l.ch), l.arr, l.dep, l.canal, l.nuits, l.nIn, l.montant, l.prorata, l.taxe].map(n))));
+  const rows = [["Logement", "N°", "Client", "Chambre", "Arrivée", "Départ", "Canal", "Nuits", "Montant TTC", "dont taxe de séjour"]];
+  st.per.ents.forEach(e => R[e].lignes.forEach(l => rows.push([entNom(e), l.id, l.client, chNom(l.ch), l.arr, l.dep, l.canal, l.nuits, l.montant, l.taxe].map(n))));
   download(`ca-ttc-${st.per.du}-au-${st.per.au}.csv`, csv(rows), "text/csv");
 }
 
