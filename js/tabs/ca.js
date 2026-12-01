@@ -15,7 +15,7 @@ export function caParMois(store, y) {
   });
   store.list("dayspa").forEach(r => {
     if (r.statut === "annule" || !(r.date || "").startsWith(String(y))) return;
-    rows[+r.date.slice(5, 7) - 1].dayspa += Number(r.total) || 0;
+    rows[+r.date.slice(5, 7) - 1].dayspa += (Number(r.total) || 0) - (Number(r.partBon) || 0); // la part payée par un bon cadeau est déjà comptée à la vente du bon
   });
   return rows;
 }
@@ -29,7 +29,7 @@ export default {
       <div class="note info">Cet onglet sera complété avec ton tableur Excel actuel (hébergements, boutique, autres recettes). Envoie-le quand tu peux : on reprendra ses colonnes et ses calculs ici.</div>
       <div class="kpis" id="caK"></div>
       <div id="caT"></div>
-      <p class="muted small">Bons cadeaux : comptés au mois de la vente, au prix payé (hors bons offerts et annulés). Day Spa : comptés au mois de la venue, au tarif de la réservation (hors annulations).</p>`;
+      <p class="muted small">Bons cadeaux : comptés au mois de la vente, au prix payé (hors bons offerts et annulés). Day Spa : comptés au mois de la venue, au montant de la réservation (hors annulations), sans la part réglée par un bon cadeau de l'appli, déjà comptée à la vente du bon.</p>`;
     el.addEventListener("click", e => { const b = e.target.closest("[data-y]"); if (b) { year += +b.dataset.y; draw(); } });
   },
   update() { draw(); }
