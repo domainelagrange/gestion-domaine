@@ -29,12 +29,13 @@ export function totauxAnnee(store, year, P = params(store), sej = store.list(COL
   return { mois: out, src, detail: pm };
 }
 
-/* Taux de remplissage d'une année, avec repli sur les taux figés des anciens tableaux */
+/* Taux de remplissage d'une année ; avant eviivo, les taux figés des anciens tableaux priment */
 export function tauxAnnee(store, year, P = params(store), sej = store.list(COL_SEJ)) {
   const rp = remplissage(sej, P, year), H = historique(store).filter(h => h.y === year);
   const fb = (key, hk) => {
     const o = rp[key]; if (!o) return;
-    if (o.nuits.some(Boolean) || !H.some(h => h[hk] != null)) return;
+    if (!H.some(h => h[hk] != null)) return;
+    if (o.nuits.some(Boolean) && year >= +String(P.debutEviivo || "2025").slice(0, 4)) return; // avant eviivo : taux des anciens tableaux
     o.taux = o.taux.map((t, i) => { const h = H.find(x => x.m === i + 1)?.[hk]; return h != null ? h : t; }); o.histo = true;
   };
   fb("grange", "tGrange"); fb("Auto", "tAuto"); fb("Train", "tTrain"); fb("Textile", "tTextile"); fb("chambres", "tCh");

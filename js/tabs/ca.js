@@ -310,7 +310,7 @@ function drawImport() {
     <section class="card">
       <label id="dz" class="dropzone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:14px;padding:34px 18px;text-align:center;cursor:pointer;min-height:170px">
         <b style="font-size:17px">Déposez ici les exports eviivo</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV ou Excel)</span>
-        <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt" hidden></label>
+        <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt,.json" hidden></label>
       <div id="impRes" style="margin-top:14px"></div>
     </section>
     <section class="card"><h3 style="margin-top:0">Les exports à faire dans eviivo</h3>
@@ -332,6 +332,12 @@ async function lireFichiers(files) {
   for (const f of files) {
     try {
       let sheets = [];
+      if (/\.json$/i.test(f.name)) {
+        const j = JSON.parse(await f.text());
+        if (j?.kind === "ca-ancien" && Array.isArray(j.records)) lus.push({ name: f.name, ancien: j.records.filter(r => r.col === COL_SEJ && String(r.id).startsWith("h:")) });
+        else lus.push({ name: f.name, err: "Ce fichier JSON n'est pas une reprise des anciens tableaux." });
+        continue;
+      }
       if (/\.(csv|txt)$/i.test(f.name)) {
         const buf = await f.arrayBuffer(); let txt;
         try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); }
@@ -355,9 +361,14 @@ function analyser() {
   const resas = [], otaMaps = [], pays = []; let unknown = new Set();
   const existing = new Map(sejours().map(s => { const { owner, ...d } = s; return [s.id, d]; }));
   const cl = I.files.find(f => f.classeur);
+  const an = I.files.find(f => f.ancien);
+  if (an) {
+    const par = {}; an.ancien.forEach(r => { const k = `${entNom(r.data.ent)} ${r.data.fx?.mois?.slice(0, 4) || ""}`; par[k] = (par[k] || 0) + 1; });
+    I.ancien = { records: an.ancien, par }; I.plan = null; I.unknown = []; I.classeur = null; return drawImpRes();
+  }
   if (cl) { I.classeur = lireClasseur(cl.classeur, P, existing); cl.info = "classeur complet"; I.plan = null; I.unknown = []; return drawImpRes(); }
   for (const f of I.files) {
-    if (f.err) continue;
+    if (f.err || f.ancien) continue;
     if (f.det.kind === "resa") { const r = parseResa(f.rows, f.det, P); resas.push(...r.items); r.unknownEtabs.forEach(u => unknown.add(u)); f.info = `${r.items.length} réservation(s) · ${[...new Set(r.items.map(x => x.ent ? entNom(x.ent) : "logement inconnu"))].join(", ")}`; }
     else if (f.det.kind === "ota") { const o = parseOta(f.rows, f.det); otaMaps.push(o.map); f.info = `${o.lignes} ligne(s) de commission`; }
     else { const p = parsePaie(f.rows, f.det, P); pays.push(...p); p.filter(x => !x.ent).forEach(x => unknown.add(x.etab)); f.info = `${p.length} paiement(s) par carte ou en caisse`; }
@@ -370,9 +381,11 @@ function analyser() {
 function drawImpRes() {
   const I = st.imp, el = $("#impRes"); if (!el || !I) return;
   const S = I.plan?.stats;
-  el.innerHTML = `<div class="tablewrap"><table class="t"><tbody>${I.files.map(f => `<tr><td style="white-space:normal"><b>${esc(f.name)}</b><br><span class="muted small">${f.err ? `<span style="color:var(--danger)">${esc(f.err)}</span>` : f.classeur ? "Classeur « CA automatisé »" : `${KIND_LABEL[f.det.kind]} · ${esc(f.info || "")}`}</span></td></tr>`).join("")}</tbody></table></div>
+  el.innerHTML = `<div class="tablewrap"><table class="t"><tbody>${I.files.map(f => `<tr><td style="white-space:normal"><b>${esc(f.name)}</b><br><span class="muted small">${f.err ? `<span style="color:var(--danger)">${esc(f.err)}</span>` : f.classeur ? "Classeur « CA automatisé »" : f.ancien ? "Anciens tableaux 2019-2024" : `${KIND_LABEL[f.det.kind]} · ${esc(f.info || "")}`}</span></td></tr>`).join("")}</tbody></table></div>
     ${I.classeur ? `<div class="note info" style="margin-top:12px"><b>Reprise du classeur Excel.</b> ${I.classeur.stats.reservations} réservations, ${I.classeur.stats.corrections} lignes de corrections (frais, pointage carte…), ${I.classeur.stats.contrats} suivis de contrat, ${I.classeur.stats.paiements} paiements, les objectifs, l'historique avant 2025 et les taux de taxe de séjour.</div>
       <div class="actions" style="margin-top:12px"><button class="btn" data-act="clSave">Reprendre ces données</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
+    ${I.ancien ? `<div class="note info" style="margin-top:12px"><b>Réservations des anciens tableaux.</b> ${I.ancien.records.length} lignes, avec leurs montants tels qu'ils figuraient dans les tableaux : ${Object.entries(I.ancien.par).map(([k, n]) => `${esc(k)} (${n})`).join(", ")}. Si elles ont déjà été reprises, elles sont simplement remplacées.</div>
+      <div class="actions" style="margin-top:12px"><button class="btn" data-act="ancSave">Reprendre ces réservations</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
     ${I.unknown?.length ? `<div class="note" style="margin-top:12px"><b>Établissement inconnu.</b> À quel logement correspond-il ?${I.unknown.map(u => `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><span>« ${esc(u)} »</span><select data-etab="${esc(u)}"><option value="">Choisir…</option>${P.ents.map(e => `<option value="${e.id}">${esc(e.nom)}</option>`).join("")}</select></div>`).join("")}</div>` : ""}
     ${S ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><span class="l">Nouvelles réservations</span><span class="v num">${S.nouvelles}</span></div><div class="kpi"><span class="l">Mises à jour</span><span class="v num">${S.modifiees}</span><span class="s">${S.inchangees} sans changement</span></div><div class="kpi"><span class="l">Paiements</span><span class="v num">${S.paiementsNouveaux}</span><span class="s">nouveaux · ${S.paiementsConnus} déjà connus</span></div></div>
       ${S.otaSansResa ? `<p class="note">${S.otaSansResa} commission(s) OTA sans réservation correspondante : importez aussi l'export des réservations du même logement.</p>` : ""}
@@ -407,6 +420,15 @@ async function enregistrerClasseur() {
     for (const y in R.taxe) if (+y <= maxY) taxe[y] = { ...(taxe[y] || {}), ...R.taxe[y] };
     await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe });
     toast(`Classeur repris : ${R.sejours.length} réservations`); st.imp = null; st.vue = "tdb"; draw();
+  } catch (e) { toast("Erreur : " + e.message); if (btn) btn.disabled = false; }
+}
+
+async function enregistrerAncien() {
+  const R = st.imp?.ancien; if (!R) return;
+  const btn = root.querySelector('[data-act="ancSave"]'); if (btn) btn.disabled = true;
+  try {
+    await ctx.store.putMany(COL_SEJ, R.records.map(r => ({ id: r.id, data: r.data })));
+    toast(`${R.records.length} réservations des anciens tableaux reprises`); st.imp = null; st.vue = "resas"; draw();
   } catch (e) { toast("Erreur : " + e.message); if (btn) btn.disabled = false; }
 }
 
@@ -479,6 +501,7 @@ async function onClick(e) {
     }
     case "impSave": enregistrerImport(); break;
     case "clSave": enregistrerClasseur(); break;
+    case "ancSave": enregistrerAncien(); break;
     case "impCancel": st.imp = null; draw(); break;
     case "saveParams": saveParams(); break;
     case "saveObj": saveObj(); break;
