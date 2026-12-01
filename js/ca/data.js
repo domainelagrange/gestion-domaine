@@ -21,7 +21,7 @@ export function totauxAnnee(store, year, P = params(store), sej = store.list(COL
   const ds = store.list("dayspa"), spa = spaParMois(ds, P, year), hasSpa = ds.some(r => (r.date || "").startsWith(String(year)) && r.statut !== "annule");
   const useHs = H.some(h => h.spa != null); // avant 2025 : chiffres des anciens tableaux, tels quels
   src.spa = useHs ? "historique" : hasSpa ? "calcul" : "vide";
-  const bons = bonsParMois(store.list("bons"), year);
+  const bons = bonsParMois(store.list("bons"), year, P);
   out.forEach((o, i) => {
     if (i < 12) { o.spa = useHs ? (H.find(h => h.m === i + 1)?.spa || 0) : spa[i]; o.bons = bons[i]; }
     o.total = r2(Object.values(o.ents).reduce((a, b) => a + b, 0) + o.spa + o.bons);

@@ -35,7 +35,7 @@ function draw() {
   const ds = S.list("dayspa").filter(r => r.statut !== "annule" && r.date >= t && r.date <= addDays(t, 14)).sort((a, b) => (a.date + a.h1).localeCompare(b.date + b.h1));
   const acompte = S.list("dayspa").filter(r => r.statut !== "annule" && r.date >= t && (r.f === "detente" || r.f === "privilege") && !r.acompteRecu).length;
   $("#aK").innerHTML = `
-    <button class="kpi link" data-go="ca"><span class="l">CA net du mois</span><span class="v num">${eur(ca.total)}</span><span class="s">hébergements ${eur(ca.hebergement)} · Day Spa HT ${eur(ca.dayspa)}${ca.bons ? ` · bons ${eur(ca.bons)}` : ""}</span></button>
+    <button class="kpi link" data-go="ca"><span class="l">CA net du mois</span><span class="v num">${eur(ca.total)}</span><span class="s">hébergements ${eur(ca.hebergement)} · Day Spa HT ${eur(ca.dayspa)}${ca.bons ? ` · bons HT ${eur(ca.bons)}` : ""}</span></button>
     <button class="kpi link" data-go="menage"><span class="l">Ménage ce mois</span><span class="v num">${eur(aPayer)}</span><span class="s">${aValider ? `${aValider} ligne(s) d'heures à valider` : "toutes les heures sont validées"}</span></button>
     <button class="kpi link" data-go="dayspa"><span class="l">Day Spa à venir (14 j)</span><span class="v num">${ds.length}</span><span class="s">${acompte ? `${acompte} acompte(s) attendu(s)` : "aucun acompte en attente"}</span></button>
     <button class="kpi link" data-go="bons"><span class="l">Bons cadeaux valables</span><span class="v num">${bons.length}</span><span class="s">à honorer</span></button>`;
