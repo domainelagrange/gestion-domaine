@@ -1,7 +1,6 @@
 /* Onglet Bons cadeaux : création avec code unique, impression au modèle « Carte cadeau Domaine La Grange », suivi */
 import { $, esc, todayS, addMonths, dateFr, dateShort, eur, num, toast, download, csv } from "../util.js";
-import { settings, saveSettings } from "../settings.js";
-import { uid } from "../util.js";
+import { settings } from "../settings.js";
 
 const C = "bons";
 const PAIEMENTS = ["CB", "Espèces", "Chèque", "Virement", "Chèque ANCV", "Boutique en ligne", "Offert"];
@@ -18,6 +17,32 @@ function status(b) {
 }
 const valeur = b => b.type === "montant" ? eur(b.montant) : (b.prestation || "Prestation");
 
+/* Les 4 formules Day Spa : textes repris du modèle Canva « Version A4 Bon Cadeau dernière version » */
+const GRANGE_TXT = "Réservation obligatoire du créneau selon disponibilités du gîte La Grange. L'accès au gîte est limité à l'espace Détente, la salle de jeux et les extérieurs. Non cumulable avec d'autres bons. Le bon doit être présenté lors de son utilisation. Non remboursable - Valable {V}.";
+export const FORMULES = {
+  express: { nom: "Express", min: 1, max: 4, photo: "img/photo-express.jpg", lieu: "L'Inspiration", accroche: "Juste une envie de se détendre",
+    inclus: ["1h00<br>SPA et SAUNA", "Accès entièrement Privatif", "Serviettes de bain fournies"],
+    cond: n => `Offre valable pour ${pers(n)} uniquement, pour une durée d'une heure seulement - Réservation obligatoire du créneau selon disponibilités de l'Espace Détente L'Inspiration - Cumulable avec d'autres bons Formule Express dans la limite de 4 personnes par créneau - Bon à présenter lors de l'utilisation – valable {V} – non remboursable.` },
+  relaxation: { nom: "Relaxation", min: 1, max: 4, photo: "img/photo-relaxation.jpg", lieu: "L'Inspiration", accroche: "Prolonger votre moment Détente",
+    inclus: ["2h30<br>SPA et SAUNA", "Accès entièrement Privatif", "Peignoirs, chaussons et serviettes de bain fournis"],
+    cond: n => `Offre valable pour ${pers(n)} uniquement, pour une durée de 2h30 seulement - Réservation obligatoire du créneau selon disponibilités de l'Espace Détente L'Inspiration - Cumulable avec d'autres bons Formule Relaxation dans la limite de 4 personnes par créneau - Bon à présenter lors de l'utilisation – valable {V} – non remboursable.` },
+  detente: { nom: "Détente", min: 2, max: 6, photo: "img/photo-detente.jpg", lieu: "Gîte La Grange", accroche: "Plus qu'une simple pause,<br>une véritable évasion !",
+    inclus: ["Accès entièrement privatif<br>de 14h à 18h", "Spa-Sauna-Piscine<br>Salle de jeux", "Peignoirs, chaussons et serviettes de bain fournis", "Café et thé offerts"],
+    cond: n => `Offre valable pour ${pers(n)} pour un accès de 14h à 18h du lundi au jeudi uniquement. ` + GRANGE_TXT },
+  privilege: { nom: "Privilège", min: 2, max: 6, photo: "img/photo-privilege.jpg", lieu: "Gîte La Grange", accroche: "Plus qu'un moment détente,<br>une philosophie !",
+    inclus: ["Accès entièrement privatif<br>de 14h à 20h", "Spa-Sauna-Piscine<br>Salle de jeux", "Peignoirs, chaussons et serviettes de bain fournis", "1 bouteille de Crémant<br>Café et thé offerts"],
+    cond: n => `Offre valable pour ${pers(n)} pour un accès de 14h à 20h du lundi au jeudi uniquement. ` + GRANGE_TXT }
+};
+const pers = n => `${n} personne${n > 1 ? "s" : ""}`;
+const titreFormule = (f, n) => `Formule ${FORMULES[f].nom} ${pers(n)}`;
+/* Tarif d'après les réglages Day Spa (€/pers. pour Express et Relaxation, prix pour 2 + supplément pour Détente et Privilège) */
+export function tarif(f, n) {
+  const p = settings().dayspa.prix[f] || {};
+  if (p.pp != null) return (num(p.pp) || 0) * n;
+  return (num(p.base) || 0) + (num(p.supp) || 0) * Math.max(0, n - 2);
+}
+const dureeTxt = () => { const m = Number(settings().bons.validiteMois) || 12; return m % 12 === 0 ? (m === 12 ? "1 an" : m / 12 + " ans") : m + " mois"; };
+
 function newCode() {
   const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", y = new Date().getFullYear();
   const existing = new Set(ctx.store.list(C).map(b => b.code));
@@ -33,7 +58,7 @@ export default {
     ctx = c; root = el; st = { q: "", filtre: "actif", editing: null };
     el.innerHTML = `
       <div class="page-head"><div><h1>Bons cadeaux</h1><p class="sub">Chaque bon a un code unique. Retrouvez-le, imprimez-le, déduisez ce qui a été consommé.</p></div>
-        <div class="actions"><button class="btn line" data-act="export">Exporter (tableur)</button><button class="btn ghost" data-act="catalogue">Catalogue des prestations</button><button class="btn" data-act="new">Nouveau bon cadeau</button></div></div>
+        <div class="actions"><button class="btn line" data-act="export">Exporter (tableur)</button><button class="btn" data-act="new">Nouveau bon cadeau</button></div></div>
       <div class="kpis" id="bKpis"></div>
       <div class="toolbar">
         <input type="search" id="bQ" placeholder="Rechercher un code, un nom…" aria-label="Rechercher">
@@ -70,7 +95,7 @@ function draw() {
 /* ---------- création / modification ---------- */
 function openForm(id) {
   const b = id ? ctx.store.get(C, id) : null; st.editing = id || null; st.viewing = null;
-  const d = $("#bDlg"), today = todayS();
+  const d = $("#bDlg"), today = todayS(), fSel = b ? (b.formule || (b.type === "prestation" ? "autre" : "detente")) : "detente";
   d.innerHTML = `<form method="dialog" id="bForm">
     <div class="dh"><h2>${b ? "Modifier le bon " + esc(b.code) : "Nouveau bon cadeau"}</h2><button class="iconbtn" type="button" data-act="close" aria-label="Fermer">✕</button></div>
     <div class="db form">
@@ -78,8 +103,12 @@ function openForm(id) {
       <input type="hidden" id="fType" value="${b?.type || "montant"}">
       <div class="grid2">
         <label class="f" id="wMontant">Montant du bon (€)<input type="text" inputmode="decimal" id="fMontant" value="${esc(b?.montant ?? "")}"></label>
-        <label class="f" id="wCat" hidden>Prestation du catalogue<select id="fCat"><option value="">— Autre (saisie libre) —</option>${catalogue().filter(p => p.actif !== false || p.nom === b?.prestation).map(p => `<option value="${esc(p.id)}" ${p.nom === b?.prestation ? "selected" : ""}>${esc(p.nom)}${p.prix != null ? " · " + eur(p.prix) : ""}</option>`).join("")}</select></label>
+        <label class="f" id="wCat" hidden>Formule<select id="fFormule">${Object.entries(FORMULES).map(([k, f]) => `<option value="${k}" ${k === fSel ? "selected" : ""}>${f.nom}</option>`).join("")}<option value="autre" ${fSel === "autre" ? "selected" : ""}>Autre prestation (saisie libre)</option></select></label>
+        <label class="f" id="wNb" hidden>Nombre de personnes<input type="number" id="fNb" value="${b?.personnes || 2}" min="1" max="6" step="1"></label>
+      </div>
+      <div class="grid2">
         <label class="f">Prix (€) · compta et récaps, jamais imprimé<input type="text" inputmode="decimal" id="fPrix" value="${esc(b?.prix ?? "")}" placeholder="vide = montant du bon"></label>
+        <p class="muted small" id="fTarif" style="margin:0;align-self:end;padding-bottom:10px"></p>
       </div>
       <label class="f" id="wPresta" hidden>Prestation imprimée sur le bon<input type="text" id="fPresta" maxlength="120" value="${esc(b?.prestation || "")}" placeholder="ex. Day Spa Détente pour 2"></label>
       <div class="grid2">
@@ -100,27 +129,41 @@ function openForm(id) {
     </div>
     <div class="df"><button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">${b ? "Enregistrer" : "Créer le bon"}</button></div>
   </form>`;
-  syncType();
-  $("#fCat").addEventListener("change", () => {
-    const p = catalogue().find(x => x.id === $("#fCat").value); if (!p) return;
-    $("#fPresta").value = p.nom; if (p.prix != null) $("#fPrix").value = String(p.prix).replace(".", ",");
-  });
+  syncType(!b);
+  $("#fFormule").addEventListener("change", () => syncType(true));
+  $("#fNb").addEventListener("input", () => syncType(true));
+  $("#fPrix").addEventListener("input", () => syncType(false));
   $("#bForm").addEventListener("submit", saveForm);
   d.showModal();
 }
-function syncType() {
-  const t = $("#fType").value;
-  $("#wMontant").hidden = t !== "montant"; $("#wPresta").hidden = t !== "prestation"; $("#wCat").hidden = t !== "prestation";
+/* setPrix : recalcule le prix au tarif (changement de formule ou de nombre de personnes) ; sinon on garde la saisie (remise) */
+function syncType(setPrix) {
+  const t = $("#fType").value, f = $("#fFormule").value, F = FORMULES[f], presta = t === "prestation";
+  $("#wMontant").hidden = t !== "montant"; $("#wCat").hidden = !presta; $("#wNb").hidden = !presta || !F; $("#wPresta").hidden = !presta || !!F;
   $("#fPrix").placeholder = t === "montant" ? "vide = montant du bon" : "prix de vente de la prestation";
+  let info = "";
+  if (presta && F) {
+    const nb = $("#fNb"); nb.min = F.min; nb.max = F.max;
+    const n = Math.min(F.max, Math.max(F.min, Math.round(Number(nb.value) || F.min)));
+    if (String(n) !== nb.value && document.activeElement !== nb) nb.value = n;
+    const tf = tarif(f, n);
+    if (setPrix || !$("#fPrix").value.trim()) $("#fPrix").value = String(tf).replace(".", ",");
+    const p = num($("#fPrix").value), remise = p != null ? Math.round((tf - p) * 100) / 100 : 0;
+    info = `Tarif : <b>${eur(tf)}</b>` + (remise > 0 ? ` · remise de <b>${eur(remise)}</b>` : remise < 0 ? ` · ${eur(-remise)} au-dessus du tarif` : "") + `<br>Imprimé : « ${esc(titreFormule(f, n))} »`;
+  }
+  $("#fTarif").innerHTML = info;
   root.querySelectorAll('#bForm [data-act="type"]').forEach(x => x.setAttribute("aria-pressed", x.dataset.k === t));
 }
 async function saveForm(ev) {
   ev.preventDefault();
   const type = $("#fType").value, montant = num($("#fMontant").value), prix = num($("#fPrix").value);
   if (type === "montant" && !(montant > 0)) return toast("Indiquez le montant du bon.");
-  if (type === "prestation" && !$("#fPresta").value.trim()) return toast("Indiquez la prestation offerte.");
+  const formule = type === "prestation" && FORMULES[$("#fFormule").value] ? $("#fFormule").value : null;
+  const F = FORMULES[formule], personnes = F ? Math.min(F.max, Math.max(F.min, Math.round(Number($("#fNb").value) || F.min))) : null;
+  if (type === "prestation" && !F && !$("#fPresta").value.trim()) return toast("Indiquez la prestation offerte.");
   const old = st.editing ? ctx.store.get(C, st.editing) : null;
-  const body = { ...(old || {}), type, montant: type === "montant" ? montant : null, prestation: type === "prestation" ? $("#fPresta").value.trim() : "",
+  const body = { ...(old || {}), type, montant: type === "montant" ? montant : null, prestation: F ? titreFormule(formule, personnes) : type === "prestation" ? $("#fPresta").value.trim() : "",
+    formule, personnes, tarif: F ? tarif(formule, personnes) : null,
     prix: prix ?? (type === "montant" ? montant : null), pour: $("#fPour").value.trim(), de: $("#fDe").value.trim(), message: $("#fMsg").value.trim(),
     achatLe: $("#fAchat").value, validJusquau: $("#fValid").value, paiement: $("#fPay").value, acheteur: $("#fAch").value.trim(),
     acheteurContact: $("#fAchC").value.trim(), note: $("#fNote").value.trim() };
@@ -142,7 +185,7 @@ function openView(id, keepOpen) {
         <dt>Valeur</dt><dd><b>${esc(valeur(b))}</b>${b.type === "montant" ? ` · reste <b>${eur(remaining(b))}</b>` : ""}</dd>
         <dt>Pour</dt><dd>${esc(b.pour || "—")}</dd><dt>De la part de</dt><dd>${esc(b.de || "—")}</dd>
         <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(b.paiement || "")}</dd>
-        <dt>Prix (compta)</dt><dd>${b.prix != null ? eur(b.prix) : "—"} <span class="muted small">non imprimé</span></dd>
+        <dt>Prix (compta)</dt><dd>${b.prix != null ? eur(b.prix) : "—"}${b.tarif != null && Number(b.prix) < b.tarif ? ` <span class="muted small">tarif ${eur(b.tarif)}, remise ${eur(b.tarif - b.prix)}</span>` : ""} <span class="muted small">non imprimé</span></dd>
         <dt>Valable jusqu'au</dt><dd>${dateFr(b.validJusquau)}</dd>
         <dt>Acheteur</dt><dd>${esc([b.acheteur, b.acheteurContact].filter(Boolean).join(" · ") || "—")}</dd>
         ${b.message ? `<dt>Petit mot</dt><dd>${esc(b.message)}</dd>` : ""}${b.note ? `<dt>Note</dt><dd>${esc(b.note)}</dd>` : ""}
@@ -158,7 +201,7 @@ function openView(id, keepOpen) {
     <div class="df">
       ${b.statut === "annule" ? `<button class="btn ghost" data-act="reactiver">Réactiver</button>` : `<button class="btn danger" data-act="annuler">Annuler le bon</button>`}
       <button class="btn ghost" data-act="edit">Modifier</button>
-      <button class="btn" data-act="print">Imprimer la carte</button>
+      <button class="btn" data-act="print">Imprimer le bon</button>
     </div>`;
   $("#useForm")?.addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -171,36 +214,71 @@ function openView(id, keepOpen) {
   if (!keepOpen && !d.open) d.showModal();
 }
 
-/* ---------- catalogue des prestations (prix jamais imprimé) ---------- */
-function catalogue() { return [...(settings().bons.prestations || [])].sort((a, b) => (a.actif === false) - (b.actif === false) || a.nom.localeCompare(b.nom)); }
-async function saveCatalogue(list) { const cur = settings().bons; await saveSettings({ bons: { ...cur, prestations: list } }); }
-function openCatalogue() {
-  st.viewing = null; st.catEdit = st.catEdit ?? null;
-  const d = $("#bDlg"), list = catalogue(), ed = list.find(p => p.id === st.catEdit);
-  d.innerHTML = `<div class="dh"><h2>Catalogue des prestations</h2><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></div>
-    <div class="db sec">
-      <p class="muted small" style="margin:0">Le nom est imprimé sur le bon ; le prix sert uniquement à la compta et aux récaps.</p>
-      ${list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Prestation</th><th class="r">Prix</th><th></th></tr></thead><tbody>
-        ${list.map(p => `<tr><td>${esc(p.nom)}${p.description ? `<div class="muted small" style="white-space:normal">${esc(p.description)}</div>` : ""}${p.actif === false ? ` <span class="pill off">Retirée</span>` : ""}</td><td class="r num">${p.prix != null ? eur(p.prix) : "—"}</td>
-        <td class="r"><div class="actions"><button class="btn sm ghost" data-act="catEdit" data-id="${esc(p.id)}">Modifier</button><button class="btn sm line" data-act="catToggle" data-id="${esc(p.id)}">${p.actif === false ? "Remettre" : "Retirer"}</button></div></td></tr>`).join("")}
-      </tbody></table></div>` : `<div class="card empty">Aucune prestation pour l'instant.</div>`}
-      <form class="card form" id="catForm" style="padding:14px">
-        <h3>${ed ? "Modifier la prestation" : "Ajouter une prestation"}</h3>
-        <div class="grid2"><label class="f">Nom (imprimé sur le bon)<input type="text" id="cNom" maxlength="120" required value="${esc(ed?.nom || "")}"></label>
-        <label class="f">Prix (€)<input type="text" inputmode="decimal" id="cPrix" value="${esc(ed?.prix ?? "")}"></label></div>
-        <label class="f">Description interne (facultatif)<input type="text" id="cDesc" maxlength="300" value="${esc(ed?.description || "")}"></label>
-        <div class="actions" style="justify-content:flex-start"><button class="btn" type="submit">${ed ? "Enregistrer" : "Ajouter"}</button>${ed ? `<button class="btn ghost" type="button" data-act="catCancel">Annuler</button>` : ""}</div>
-      </form>
-    </div>`;
-  $("#catForm").addEventListener("submit", async ev => {
-    ev.preventDefault();
-    const nom = $("#cNom").value.trim(); if (!nom) return;
-    const item = { id: ed?.id || uid(), nom, prix: num($("#cPrix").value), description: $("#cDesc").value.trim(), actif: ed?.actif ?? true };
-    const all = settings().bons.prestations || [];
-    try { await saveCatalogue(ed ? all.map(p => p.id === ed.id ? item : p) : [...all, item]); st.catEdit = null; toast(ed ? "Prestation modifiée" : "Prestation ajoutée"); openCatalogue(); }
-    catch (e) { toast("Erreur : " + e.message); }
-  });
-  if (!d.open) d.showModal();
+/* ---------- impression d'un bon formule : modèle Canva (A4 paysage, couverture + intérieur) ---------- */
+function printFormule(b) {
+  const acc = "#95694B", F = FORMULES[b.formule], n = b.personnes || F.min, V = dureeTxt();
+  const abs = u => new URL(u, location.href).href;
+  const logo = `<svg width="150" height="150" viewBox="0 0 60 60"><g fill="none" stroke="${acc}" stroke-width="2.2"><rect x="2" y="2" width="56" height="56"/><line x1="30" y1="2" x2="30" y2="58"/><line x1="2" y1="34" x2="58" y2="34"/><line x1="30" y1="2" x2="7" y2="58"/><line x1="30" y1="2" x2="53" y2="58"/></g></svg>`;
+  /* ruban : un trait horizontal et un nœud dessiné au trait */
+  const noeud = (w, x) => `<svg width="${w}" height="${w * 0.3}" viewBox="0 0 1000 300" preserveAspectRatio="xMinYMin meet" style="display:block;overflow:visible"><g fill="none" stroke="${acc}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="0" y1="135" x2="1000" y2="135"/>
+    <path d="M${x} 135 C ${x - 25} 60, ${x - 150} 0, ${x - 160} 60 C ${x - 168} 110, ${x - 60} 120, ${x} 135 C ${x - 90} 120, ${x - 175} 150, ${x - 160} 215 C ${x - 145} 260, ${x - 60} 210, ${x} 135 Z"/>
+    <path d="M${x} 135 C ${x + 40} 70, ${x + 150} 0, ${x + 165} 60 C ${x + 175} 105, ${x + 70} 130, ${x} 135 C ${x + 80} 135, ${x + 160} 150, ${x + 150} 205 C ${x + 135} 250, ${x + 50} 200, ${x} 135 Z"/>
+    <path d="M${x} 135 C ${x - 10} 190, ${x - 35} 250, ${x - 60} 290"/><path d="M${x} 135 C ${x + 25} 190, ${x + 20} 250, ${x - 10} 295"/></g></svg>`;
+  const plusieurs = /\s(et|&)\s|,/.test(b.de || "");
+  const offre = b.de ? `${esc(b.de)}, ${plusieurs ? "ont" : "a"} le plaisir de vous offrir un moment privilégié au Domaine La Grange à Ungersheim${b.message ? ` et ${plusieurs ? "ont" : "a"} tenu à vous passer ce message :` : "."}`
+    : `Le Domaine La Grange a le plaisir de vous offrir un moment privilégié${b.message ? " et vous passe ce message :" : "."}`;
+  const boxes = F.inclus.map(t => `<div class="box">${t}</div>`).join("");
+  const w = window.open("", "_blank");
+  if (!w) return toast("Autorisez les fenêtres pop-up pour imprimer.");
+  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon cadeau ${esc(b.code)} - ${esc(titreFormule(b.formule, n))}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>@page{size:A4 landscape;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Quicksand,sans-serif;color:#1f1f1f;background:#eee;letter-spacing:.4px}
+  .p{width:297mm;height:210mm;position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;page-break-after:always;display:grid;grid-template-columns:1fr 1fr}
+  .p:last-child{page-break-after:auto}.half{position:relative;display:flex;flex-direction:column}
+  .fold{position:absolute;left:50%;width:1px;height:16px;background:#c9c9c9}
+  .box{background:${acc};color:#fff;text-align:center;font-size:15.5px;line-height:1.5;padding:15px 18px;min-height:64px;display:flex;align-items:center;justify-content:center}
+  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer}
+  @media print{body{background:#fff}.p{margin:0}.bar{display:none}}</style></head><body>
+  <div class="bar"><button onclick="print()">Imprimer</button> &nbsp; A4 paysage, recto-verso (bord court), sans marges</div>
+  <div class="p"><div class="fold" style="top:0"></div><div class="fold" style="bottom:0"></div>
+    <div class="half" style="align-items:center;justify-content:center;padding:40px 24px">
+      ${logo}
+      <div style="font-size:42px;letter-spacing:3px;font-weight:500;margin-top:34px;white-space:nowrap">DOMAINE LA GRANGE</div>
+      <div style="font-size:19px;letter-spacing:11px;color:#444;margin-top:22px">UNGERSHEIM</div>
+      <div style="position:absolute;bottom:62px;left:0;right:0;text-align:center;font-size:16px;line-height:1.7">11, rue de Raedersheim 68190 Ungersheim<br>07.83.35.44.66 - contact@la-grange.alsace</div>
+    </div>
+    <div class="half" style="padding:38px 38px 38px 34px">
+      <div style="position:relative;height:118px">${noeud(420, 300)}<div style="position:absolute;right:0;top:12px;font-size:30px;letter-spacing:2px;color:${acc};background:#fff;padding-left:12px">BON CADEAU</div></div>
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px">
+        <div style="height:330px;background:#ddd url('${abs(F.photo)}') center/cover no-repeat"></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px">
+          <div style="border-left:2px solid #1f1f1f;padding-left:12px;font-size:27px;font-weight:700;line-height:1.15">Formule ${F.nom}<br>${pers(n)}</div>
+          <div style="text-align:right;font-size:13px;color:#555;line-height:1.4">Espace Détente<br><span style="font-size:19px;color:${acc};font-weight:600">${F.lieu}</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="p"><div class="fold" style="top:0"></div><div class="fold" style="bottom:0"></div>
+    <div class="half" style="padding:26px 40px 40px 14px;align-items:center;text-align:center">
+      <div style="position:relative;width:100%;height:130px">${noeud(470, 160)}<div style="position:absolute;left:150px;right:0;top:${F.accroche.includes("<br>") ? 78 : 86}px;font-size:17px;line-height:1.35">${F.accroche}</div></div>
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:0 30px">
+        <div style="font-size:33px;color:${acc}">Félicitations${b.pour ? " " + esc(b.pour) : ""} !</div>
+        <div style="font-size:19px;line-height:1.6">${offre}</div>
+        ${b.message ? `<div style="font-size:18px;line-height:1.6;white-space:pre-line">${esc(b.message)}</div>` : ""}
+      </div>
+      <div style="font-size:21px;line-height:1.6;color:${acc}">Bon N° ${esc(b.code)}<br>Date d'expiration : ${b.validJusquau ? new Date(b.validJusquau + "T12:00").toLocaleDateString("fr-FR") : ""}</div>
+    </div>
+    <div class="half" style="padding:34px 40px 34px 34px;align-items:center;text-align:center">
+      <div style="align-self:flex-start;margin-left:20px;border-left:2px solid #1f1f1f;padding-left:14px;text-align:left;font-size:36px;font-weight:700;line-height:1.12">Formule ${F.nom}<br>${pers(n)}</div>
+      <div style="font-size:18px;margin:16px 0 14px">Comprenant</div>
+      <div style="display:flex;flex-direction:column;gap:12px;width:82%">${boxes}</div>
+      <div style="font-size:16px;line-height:1.6;margin-top:16px;${F.inclus.length > 3 ? "font-weight:700" : ""}">Réservez votre moment au<br>07.83.35.44.66 ou contact@la-grange.alsace</div>
+      <div style="flex:1"></div>
+      <div style="font-size:11.5px;line-height:1.6;color:#2b2b2b;padding:0 6px">${F.cond(n).replace("{V}", V)}</div>
+    </div>
+  </div></body></html>`);
+  w.document.close();
 }
 
 /* ---------- impression : modèle « Carte cadeau Domaine La Grange » (A4 paysage, recto + intérieur) ---------- */
@@ -257,16 +335,12 @@ async function onClick(ev) {
   try {
     switch (a) {
       case "new": openForm(); break;
-      case "catalogue": st.catEdit = null; openCatalogue(); break;
-      case "catEdit": st.catEdit = b.dataset.id; openCatalogue(); break;
-      case "catCancel": st.catEdit = null; openCatalogue(); break;
-      case "catToggle": { const all = settings().bons.prestations || []; await saveCatalogue(all.map(p => p.id === b.dataset.id ? { ...p, actif: p.actif === false } : p)); openCatalogue(); break; }
       case "close": $("#bDlg").close(); st.viewing = null; break;
       case "type": $("#fType").value = b.dataset.k; syncType(); break;
       case "filtre": st.filtre = b.dataset.k; root.querySelectorAll("#bSeg button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); break;
       case "view": openView(b.dataset.id); break;
       case "edit": openForm(st.viewing); break;
-      case "print": printCard(cur); break;
+      case "print": FORMULES[cur.formule] ? printFormule(cur) : printCard(cur); break;
       case "annuler": await S.patch(C, cur.id, { statut: "annule" }); toast("Bon annulé"); break;
       case "reactiver": await S.patch(C, cur.id, { statut: "actif" }); toast("Bon réactivé"); break;
       case "delUse": { const u = [...(cur.utilisations || [])]; u.splice(+b.dataset.i, 1); await S.patch(C, cur.id, { utilisations: u, statut: cur.statut === "utilise" ? "actif" : cur.statut }); break; }
