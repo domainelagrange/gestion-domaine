@@ -13,7 +13,11 @@ const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: ""
   r: { M: 0, L: 0, XL: 0 }, c: { M: 0, L: 0, XL: 0 }, temp: "", ask: { r: true, c: true, t: true }, note: "", acompteRecu: false, statut: "a_confirmer" });
 const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
 const setP = (o, p, v) => { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => { a[k] = a[k] ?? {}; a = a[k]; }); a[ks.at(-1)] = v; };
-const sizes = o => ["M", "L", "XL"].filter(k => o[k] > 0).map(k => o[k] + " × " + k).join(", ");
+/* Peignoirs : S/M ou L/XL au gîte La Grange (Détente, Privilège), M / L / XL à L'Inspiration ; chaussons : M / L / XL */
+const LBL = { SM: "S/M", LXL: "L/XL", M: "M", L: "L", XL: "XL" };
+const RSZ = f => GRANGE(f) ? ["SM", "LXL"] : ["M", "L", "XL"];
+const sizes = o => Object.keys(LBL).filter(k => o[k] > 0).map(k => o[k] + " × " + LBL[k]).join(", ");
+const fitRobes = () => { const ok = RSZ(D.f), had = sizes(D.r || {}); D.r = Object.fromEntries(ok.map(k => [k, D.r?.[k] || 0])); if (had && !sizes(D.r)) D.ask.r = true; };
 const hfmt = t => t ? t.replace(":", "h") : "";
 const dfmt = d => d ? new Date(d + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
 const addMin = (t, m) => { if (!t || !(m > 0)) return ""; const [h, mi] = t.split(":").map(Number); const x = h * 60 + mi + m; return String(Math.floor(x / 60) % 24).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); };
@@ -30,7 +34,7 @@ function calc(d = D) {
 }
 function model() {
   const c = calc(), known = [], ask = [], rk = sizes(D.r), ck = sizes(D.c);
-  if (D.ask.r) ask.push(["Taille des peignoirs", "M / L / XL"]); else if (rk) known.push(["Peignoirs", rk]);
+  if (D.ask.r) ask.push(["Taille des peignoirs", GRANGE(D.f) ? "S/M ou L/XL" : "M / L / XL"]); else if (rk) known.push(["Peignoirs", rk]);
   if (D.ask.c) ask.push(["Taille des chaussons", "M / L / XL"]); else if (ck) known.push(["Chaussons", ck]);
   if (!D.ask.t && D.temp) known.push(D.temp === "non" ? ["Sauna", "non souhaité"] : ["Température du sauna", D.temp + " °C"]);
   return { c, known, ask, askT: D.ask.t, salut: (D.civ || "Madame") + (D.nom.trim() ? " " + D.nom.trim() : "") + ",",
@@ -169,14 +173,15 @@ export default {
 };
 
 /* ---------- formulaire ---------- */
-const stepper = (g, k, v) => `<span><b>${k}</b><span class="step"><button type="button" data-g="${g}" data-z="${k}" data-d="-1" aria-label="${k} moins">−</button><input type="number" id="${g}${k}" data-g="${g}" data-z="${k}" min="0" max="20" value="${v}" aria-label="${g === "r" ? "Peignoirs" : "Chaussons"} ${k}"><button type="button" data-g="${g}" data-z="${k}" data-d="1" aria-label="${k} plus">+</button></span></span>`;
+const drawRobes = () => { $("#szR").innerHTML = RSZ(D.f).map(k => stepper("r", k, D.r[k] || 0)).join(""); };
+const stepper = (g, k, v) => `<span><b>${LBL[k]}</b><span class="step"><button type="button" data-g="${g}" data-z="${k}" data-d="-1" aria-label="${LBL[k]} moins">−</button><input type="number" id="${g}${k}" data-g="${g}" data-z="${k}" min="0" max="20" value="${v}" aria-label="${g === "r" ? "Peignoirs" : "Chaussons"} ${LBL[k]}"><button type="button" data-g="${g}" data-z="${k}" data-d="1" aria-label="${LBL[k]} plus">+</button></span></span>`;
 function fillSettings() { root.querySelectorAll("[data-s]").forEach(el => { el.value = getP(S, el.dataset.s) ?? ""; }); }
 function fill() {
   root.querySelectorAll("[data-k]").forEach(el => { el.value = D[el.dataset.k] ?? ""; });
   root.querySelectorAll("input[name=f]").forEach(el => el.checked = el.value === D.f);
   root.querySelectorAll("input[name=civ]").forEach(el => el.checked = el.value === D.civ);
   fillSettings();
-  $("#szR").innerHTML = ["M", "L", "XL"].map(k => stepper("r", k, D.r[k])).join("");
+  fitRobes(); drawRobes();
   $("#szC").innerHTML = ["M", "L", "XL"].map(k => stepper("c", k, D.c[k])).join("");
   syncTemp(); syncAsk();
 }
@@ -216,13 +221,13 @@ function wire() {
     else if (el.id === "tempO") { D.temp = el.value.trim(); if (D.temp) D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "temp") { D.temp = el.value; D.ask.t = false; syncTemp(); syncAsk(); }
     else if (el.name === "civ") D.civ = el.value;
-    else if (el.name === "f") { D.f = el.value; const d0 = S.debut[D.f]; if (d0) D.h1 = d0; autoEnd(); if (GRANGE(D.f) && D.n < 2) D.n = 2; $("#h1").value = D.h1; $("#h2").value = D.h2; $("#n").value = D.n; }
+    else if (el.name === "f") { D.f = el.value; fitRobes(); drawRobes(); syncAsk(); const d0 = S.debut[D.f]; if (d0) D.h1 = d0; autoEnd(); if (GRANGE(D.f) && D.n < 2) D.n = 2; $("#h1").value = D.h1; $("#h2").value = D.h2; $("#n").value = D.n; }
     render();
   });
   form.addEventListener("click", ev => {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.n) { D.n = Math.max(1, Math.min(20, D.n + +b.dataset.n)); $("#n").value = D.n; }
-    else if (b.dataset.d && b.dataset.g) { const g = b.dataset.g, k = b.dataset.z; D[g][k] = Math.max(0, Math.min(20, D[g][k] + +b.dataset.d)); $("#" + g + k).value = D[g][k]; if (sizes(D[g])) D.ask[g] = false; syncAsk(); }
+    else if (b.dataset.d && b.dataset.g) { const g = b.dataset.g, k = b.dataset.z; D[g][k] = Math.max(0, Math.min(20, (D[g][k] || 0) + +b.dataset.d)); $("#" + g + k).value = D[g][k]; if (sizes(D[g])) D.ask[g] = false; syncAsk(); }
     else if (b.id === "askAll") { D.ask = { r: true, c: true, t: true }; syncAsk(); }
     else if (b.id === "saveS") { saveSettings({ dayspa: S }).then(() => toast("Réglages Day Spa enregistrés pour tous les postes")).catch(e => toast("Erreur : " + e.message)); return; }
     else if (b.id === "defs") { S = structuredClone(DEFAULTS.dayspa); fillSettings(); }
