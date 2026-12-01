@@ -198,6 +198,31 @@ export function parCanal(sejours, P, year) {
   return out;
 }
 
+/* ---------- taxe de séjour : présents nuit par nuit ----------
+  Pour une période [du, au] (dates incluses, chaque date = la nuit qui commence ce jour-là) et des logements :
+  jours = [{ date, ents: { id: { ad, enf, taxe } } }], sejours = détail par réservation sur la période. */
+export function presencesTaxe(sejours, P, du, au, ents) {
+  const D0 = Date.parse(du), D1 = Date.parse(au), dates = [];
+  for (let t = D0; t <= D1; t += 864e5) dates.push(new Date(t).toISOString().slice(0, 10));
+  const jours = dates.map(date => ({ date, ents: Object.fromEntries(ents.map(e => [e, { ad: 0, enf: 0, taxe: 0 }])) }));
+  const det = [];
+  for (const s of sejours) {
+    if (!ents.includes(s.ent) || !s.arr || !s.dep) continue;
+    if (s.fx ? (s.fx.type || "Séjour") !== "Séjour" : s.statut !== "Confirmée") continue;
+    if (s.dep <= du || s.arr > au) continue;
+    const m = s.m || {}, ad = has(m.ad) ? num0(m.ad) : num0(s.ad), enf = has(m.enf) ? num0(m.enf) : num0(s.enf);
+    let n = 0, tx = 0;
+    jours.forEach(j => {
+      if (j.date < s.arr || j.date >= s.dep) return;
+      const t = r2(ad * tauxTaxe(P, +j.date.slice(0, 4), s.ent)), o = j.ents[s.ent];
+      o.ad += ad; o.enf += enf; o.taxe = r2(o.taxe + t); n++; tx = r2(tx + t);
+    });
+    if (n) det.push({ id: s.id, ent: s.ent, ch: s.ch, client: s.client || "", arr: s.arr, dep: s.dep, nuits: n, ad, enf, taxe: tx, canal: s.canal || "" });
+  }
+  det.sort((a, b) => a.arr.localeCompare(b.arr));
+  return { jours, sejours: det };
+}
+
 /* ---------- remplissage ---------- */
 const daysIn = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 function overlap(arr, dep, y, m) {
