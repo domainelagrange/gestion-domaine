@@ -201,16 +201,23 @@ export function parCanal(sejours, P, year) {
 /* ---------- taxe de séjour : présents nuit par nuit ----------
   Pour une période [du, au] (dates incluses, chaque date = la nuit qui commence ce jour-là) et des logements :
   jours = [{ date, ents: { id: { u, ad, enf, taxe } } }] (u = unités louées : une réservation = une chambre ou un gîte), sejours = détail par réservation sur la période. */
-export function presencesTaxe(sejours, P, du, au, ents) {
+/* Les plateformes qui collectent et reversent elles-mêmes la taxe (Airbnb) sont mises à part : exclus = [...] */
+export const TAXE_REVERSEE = ["Airbnb"];
+export function presencesTaxe(sejours, P, du, au, ents, sansCanaux = TAXE_REVERSEE) {
   const D0 = Date.parse(du), D1 = Date.parse(au), dates = [];
   for (let t = D0; t <= D1; t += 864e5) dates.push(new Date(t).toISOString().slice(0, 10));
   const jours = dates.map(date => ({ date, ents: Object.fromEntries(ents.map(e => [e, { u: 0, ad: 0, enf: 0, taxe: 0 }])) }));
-  const det = [];
+  const det = [], exclus = [];
   for (const s of sejours) {
     if (!ents.includes(s.ent) || !s.arr || !s.dep) continue;
     if (s.fx ? (s.fx.type || "Séjour") !== "Séjour" : s.statut !== "Confirmée") continue;
     if (s.dep <= du || s.arr > au) continue;
     const m = s.m || {}, ad = has(m.ad) ? num0(m.ad) : num0(s.ad), enf = has(m.enf) ? num0(m.enf) : num0(s.enf);
+    if (sansCanaux.includes(s.canal)) {
+      const n = dates.filter(d => d >= s.arr && d < s.dep).length;
+      if (n) exclus.push({ id: s.id, ent: s.ent, ch: s.ch, client: s.client || "", arr: s.arr, dep: s.dep, nuits: n, ad, enf, canal: s.canal });
+      continue;
+    }
     let n = 0, tx = 0;
     jours.forEach(j => {
       if (j.date < s.arr || j.date >= s.dep) return;
@@ -219,8 +226,8 @@ export function presencesTaxe(sejours, P, du, au, ents) {
     });
     if (n) det.push({ id: s.id, ent: s.ent, ch: s.ch, client: s.client || "", arr: s.arr, dep: s.dep, nuits: n, ad, enf, taxe: tx, canal: s.canal || "" });
   }
-  det.sort((a, b) => a.arr.localeCompare(b.arr));
-  return { jours, sejours: det };
+  det.sort((a, b) => a.arr.localeCompare(b.arr)); exclus.sort((a, b) => a.arr.localeCompare(b.arr));
+  return { jours, sejours: det, exclus };
 }
 
 /* ---------- remplissage ---------- */
