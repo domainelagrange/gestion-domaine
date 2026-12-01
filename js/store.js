@@ -6,6 +6,9 @@
     menage_demandes planning des prestations de ménage
     bons           bons et cartes cadeaux
     dayspa         réservations Day Spa
+    sejours        réservations d'hébergement (id = N° eviivo), avec corrections et suivi du contrat
+    ca_paiements   paiements eviivo par carte ou en caisse
+    ca_params      réglages CA (ca:main), objectifs (ca:objectifs), historique avant 2025 (ca:historique), imports (ca:imports)
   Mode local : localStorage (ce PC seulement). Mode partagé : Supabase, synchro en temps réel.
 */
 import { CONFIG } from "./config.js";
@@ -40,6 +43,19 @@ export const store = {
       }
     } else persist();
     return id;
+  },
+  /* Enregistrement groupé (imports) : items = [{ id, data }] */
+  async putMany(col, items) {
+    if (!items.length) return 0;
+    items.forEach(it => { const prev = cache.get(col)?.get(it.id); setLocal(col, it.id, it.data, prev?.owner ?? this.user?.id ?? null); });
+    emit(col);
+    if (sb) {
+      for (let i = 0; i < items.length; i += 400) {
+        const chunk = items.slice(i, i + 400).map(it => ({ id: it.id, col, data: it.data, updated_at: new Date().toISOString() }));
+        const { error } = await sb.from("records").upsert(chunk); if (error) throw error;
+      }
+    } else persist();
+    return items.length;
   },
   async patch(col, id, fields) { const cur = this.get(col, id) || {}; return this.put(col, id, { ...cur, ...fields }); },
   async del(col, id) {
