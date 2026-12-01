@@ -35,7 +35,7 @@ export default {
     el.addEventListener("drop", e => { if (st.vue !== "import") return; e.preventDefault(); $("#dz")?.classList.remove("on"); lireFichiers([...e.dataTransfer.files]); });
   },
   update(cols) {
-    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons"].some(c => cols.has(c))) return;
+    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons", "ca_caisse"].some(c => cols.has(c))) return;
     if ($("#caDlg")?.open && st.editing) return; // ne pas redessiner pendant une saisie
     draw();
   }
@@ -381,38 +381,122 @@ function drawContrats() {
 }
 
 /* ===== Caisse ===== */
+const COL_CAISSE = "ca_caisse";
+const MVT = { depot: ["Dépôt en banque", -1], facture: ["Facture payée en espèces", -1], rembt: ["Remboursement en espèces", -1], entree: ["Autre entrée d'espèces", 1], sortie: ["Autre sortie d'espèces", -1] };
+/* Ancien spa réglé en partie en espèces (« cb+esp », « SumUp + espèce »…) : part espèces à indiquer */
+const spaMixte = r => !r.paiements?.length && /esp/i.test(r.reglement || "") && modeSpa(r.reglement) !== "especes";
+const cfgCaisse = () => ({ debut: "2025-01-01", solde: 0, mixtes: {}, ...(ctx.store.get(COL_PAR, "ca:caisse") || {}) });
+/* Tous les mouvements d'espèces, datés : eviivo (logements), Day Spa, bons cadeaux, saisies manuelles */
+function mouvementsCaisse() {
+  const cfg = cfgCaisse(), sejMap = new Map(sejours().map(s => [s.id, s])), L = [];
+  for (const p of ctx.store.list(COL_PAY)) if (p.caisse && p.date && caisseCat(p.meth) === "especes") L.push({ date: p.date, k: "log", m: p.caisse, ent: sejMap.get(p.resa)?.ent || p.ent });
+  for (const r of ctx.store.list("dayspa")) {
+    if (r.paiements?.length) { r.paiements.forEach(p => { if (/esp[eè]ce/i.test(p.mode || "") && p.date) L.push({ date: p.date, k: "spa", m: Number(p.montant) || 0 }); }); continue; }
+    if (r.statut === "annule" || !r.date) continue;
+    const md = modeSpa(r.reglement), part = parseNum(cfg.mixtes?.[r.id]);
+    if (part != null && spaMixte(r)) L.push({ date: r.date, k: "spa", m: part });
+    else if (md === "especes") L.push({ date: r.date, k: "spa", m: Number(r.total) || 0 });
+  }
+  for (const b of ctx.store.list("bons")) if (b.statut !== "annule" && b.achatLe && /esp[eè]ce/i.test(b.paiement || "")) L.push({ date: b.achatLe, k: "spa", m: Number(b.prix ?? b.montant) || 0 });
+  for (const x of ctx.store.list(COL_CAISSE)) if (x.date && MVT[x.type]) L.push({ date: x.date, k: x.type, m: (Number(x.montant) || 0) * MVT[x.type][1], x });
+  return { cfg, L: L.filter(e => e.date >= cfg.debut) };
+}
 function drawCaisse() {
   const y = String(st.year), pays = ctx.store.list(COL_PAY).filter(p => (p.date || "").startsWith(y) && p.caisse);
   const sejMap = new Map(sejours().map(s => [s.id, s]));
   const ents = entsActifs(st.year).filter(e => !nouveau(e) || pays.some(p => (sejMap.get(p.resa)?.ent || p.ent) === e.id));
-  const rows = MOIS.map(() => ({ esp: {}, spaEsp: 0, cheque: 0, ancv: 0, vir: 0 }));
+  /* 1. Espèces (et autres règlements) reçus pour les réservations logement */
+  const rows = MOIS.map(() => ({ esp: {}, cheque: 0, ancv: 0, vir: 0 }));
   for (const p of pays) {
     const i = +p.date.slice(5, 7) - 1, cat = caisseCat(p.meth), e = sejMap.get(p.resa)?.ent || p.ent;
     if (cat === "especes") rows[i].esp[e] = (rows[i].esp[e] || 0) + p.caisse;
     else if (cat === "cheque") rows[i].cheque += p.caisse; else if (cat === "ancv") rows[i].ancv += p.caisse; else if (cat === "virement") rows[i].vir += p.caisse;
   }
-  const mixtes = [];
-  for (const r of ctx.store.list("dayspa")) {
-    if ((r.paiements || []).length) {
-      if (r.statut === "annule" && r.acompteGarde === false) continue;
-      for (const p of r.paiements) {
-        if (!(p.date || "").startsWith(y) || p.bonCode) continue;
-        const i = +p.date.slice(5, 7) - 1, md = p.mode === "Virement" ? "vir" : modeSpa(p.mode), amt = Number(p.montant) || 0;
-        if (md === "especes") rows[i].spaEsp += amt; else if (md === "cheque") rows[i].cheque += amt; else if (md === "ancv") rows[i].ancv += amt; else if (md === "vir") rows[i].vir += amt;
-      }
-      continue;
-    }
-    if (r.statut === "annule" || !(r.date || "").startsWith(y)) continue;
-    const md = modeSpa(r.reglement), i = +r.date.slice(5, 7) - 1, amt = Number(r.total) || 0;
-    if (md === "especes") rows[i].spaEsp += amt; else if (md === "cheque") rows[i].cheque += amt; else if (md === "ancv") rows[i].ancv += amt; else if (md === "mixte") mixtes.push(r);
-  }
-  const totEsp = r => sum(Object.values(r.esp)) + r.spaEsp;
-  const T = { esp: Object.fromEntries(ents.map(e => [e.id, sum(rows.map(r => r.esp[e.id]))])), spaEsp: sum(rows.map(r => r.spaEsp)), cheque: sum(rows.map(r => r.cheque)), ancv: sum(rows.map(r => r.ancv)), vir: sum(rows.map(r => r.vir)) };
-  const ligne = (lbl, r) => `<tr><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(r.esp[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(r.spaEsp)}</td><td class="r num"><b>${eur(totEsp(r))}</b></td><td class="r num">${eur(r.cheque)}</td><td class="r num">${eur(r.ancv)}</td><td class="r num muted">${eur(r.vir)}</td></tr>`;
-  $("#caV").innerHTML = `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">Espèces ${esc(e.nom)}</th>`).join("")}<th class="r">Espèces Day Spa</th><th class="r">Total espèces</th><th class="r">Chèques</th><th class="r">ANCV</th><th class="r">Virements</th></tr></thead><tbody>
+  const T = { esp: Object.fromEntries(ents.map(e => [e.id, sum(rows.map(r => r.esp[e.id]))])), cheque: sum(rows.map(r => r.cheque)), ancv: sum(rows.map(r => r.ancv)), vir: sum(rows.map(r => r.vir)) };
+  const ligne = (lbl, r) => `<tr><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(r.esp[e.id] || 0)}</td>`).join("")}<td class="r num"><b>${eur(sum(Object.values(r.esp)))}</b></td><td class="r num">${eur(r.cheque)}</td><td class="r num">${eur(r.ancv)}</td><td class="r num muted">${eur(r.vir)}</td></tr>`;
+  /* 2. Compte caisse */
+  const { cfg, L } = mouvementsCaisse(), today = todayS();
+  const soldeA = d => r2(cfg.solde + sum(L.filter(e => e.date <= d).map(e => e.m)));
+  let report = r2(cfg.solde + sum(L.filter(e => e.date < y + "-01-01").map(e => e.m)));
+  const K = ["log", "spa", "facture", "rembt", "depot"], cc = MOIS.map((_, i) => {
+    const mo = `${y}-${String(i + 1).padStart(2, "0")}`, E = L.filter(e => e.date.startsWith(mo));
+    const r = { avant: `${mo}-31` < cfg.debut, report, aut: sum(E.filter(e => e.k === "entree" || e.k === "sortie").map(e => e.m)) };
+    K.forEach(k => r[k] = sum(E.filter(e => e.k === k).map(e => e.m)));
+    r.fin = r2(report + sum(E.map(e => e.m))); report = r.fin; return r;
+  });
+  const TC = Object.fromEntries([...K, "aut"].map(k => [k, sum(cc.map(r => r[k]))]));
+  const z = v => v ? eur(v) : `<span class="muted">—</span>`;
+  const futur = i => `${y}-${String(i + 1).padStart(2, "0")}` > today.slice(0, 7);
+  const mvts = ctx.store.list(COL_CAISSE).filter(x => (x.date || "").startsWith(y)).sort((a, b) => b.date.localeCompare(a.date));
+  const dernierDepot = ctx.store.list(COL_CAISSE).filter(x => x.type === "depot" && x.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const mixtes = ctx.store.list("dayspa").filter(r => r.statut !== "annule" && (r.date || "").startsWith(y) && spaMixte(r)).sort((a, b) => a.date.localeCompare(b.date));
+  const soldeAuj = soldeA(today);
+  $("#caV").innerHTML = `
+    <div class="kpis" style="margin-bottom:18px">
+      <div class="kpi"><span class="l">Solde du compte caisse aujourd'hui</span><span class="v num">${eur(soldeAuj)}</span><span class="s">à comparer avec la caisse physique</span></div>
+      <div class="kpi"><span class="l">Espèces reçues pour les logements en ${y}</span><span class="v num">${eur(sum(Object.values(T.esp)))}</span><span class="s">à comparer avec le rapport de paiements eviivo</span></div>
+      <div class="kpi"><span class="l">Dernier dépôt en banque</span><span class="v num">${dernierDepot ? eur(dernierDepot.montant) : "—"}</span><span class="s">${dernierDepot ? "le " + dateShort(dernierDepot.date) : "aucun saisi"}</span></div>
+      <label class="kpi"><span class="l">Caisse comptée (facultatif)</span><input type="text" inputmode="decimal" id="ccCompte" placeholder="ex. 412,50" style="margin:4px 0"><span class="s" id="ccEcart">l'écart s'affiche ici</span></label>
+    </div>
+    <section class="sec"><h3>Espèces reçues pour les réservations logement</h3>
+    <div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">Espèces ${esc(e.nom)}</th>`).join("")}<th class="r">Total espèces logements</th><th class="r">Chèques</th><th class="r">ANCV</th><th class="r">Virements</th></tr></thead><tbody>
     ${rows.map((r, i) => ligne(MOIS[i], r)).join("")}</tbody><tfoot>${ligne("Total", T)}</tfoot></table></div>
-    <p class="muted small">Hébergements : paiements eviivo à leur date de paiement. Day Spa : paiements notés dans la fiche, à leur date (anciens Day Spa : règlement du tableau, à la date du spa).</p>
-    ${mixtes.length ? `<section class="sec" style="margin-top:18px"><h3>Day Spa à paiement mixte (non comptés ci-dessus)</h3><div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mixtes.map(r => `<tr><td>${dateShort(r.date)}</td><td>${esc(r.nom || "")}</td><td>${esc(r.reglement || "")}</td><td class="r num">${eur(r.total)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
+    <p class="muted small">Paiements eviivo à leur date de paiement (remboursements eviivo déduits). Le Day Spa et les bons cadeaux sont dans le compte caisse ci-dessous.</p></section>
+
+    <section class="sec" style="margin-top:22px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Compte caisse ${y}</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="mvNew" data-k="depot">+ Dépôt en banque</button><button class="btn ghost sm" data-act="mvNew" data-k="facture">+ Facture payée en espèces</button><button class="btn ghost sm" data-act="mvNew" data-k="rembt">+ Remboursement</button><button class="btn ghost sm" data-act="mvNew" data-k="entree">+ Autre mouvement</button></div></div>
+    <div class="tablewrap card" style="padding:0;margin-top:10px"><table class="t"><thead><tr><th>Mois</th><th class="r">Report</th><th class="r">+ Espèces logements</th><th class="r">+ Day Spa et bons</th><th class="r">± Autres</th><th class="r">− Factures</th><th class="r">− Remboursements</th><th class="r">− Dépôts banque</th><th class="r">Solde fin de mois</th></tr></thead><tbody>
+      ${cc.map((r, i) => r.avant ? `<tr class="muted"><td>${MOIS[i]}</td><td colspan="8">avant le point de départ du compte caisse</td></tr>` : `<tr ${futur(i) ? 'class="muted"' : ""}><td>${MOIS[i]}</td><td class="r num">${eur(r.report)}</td><td class="r num">${z(r.log)}</td><td class="r num">${z(r.spa)}</td><td class="r num">${z(r.aut)}</td><td class="r num">${z(-r.facture)}</td><td class="r num">${z(-r.rembt)}</td><td class="r num">${z(-r.depot)}</td><td class="r num"><b>${futur(i) ? "" : eur(r.fin)}</b></td></tr>`).join("")}
+    </tbody><tfoot><tr><td>Total ${y}</td><td></td><td class="r num">${eur(TC.log)}</td><td class="r num">${eur(TC.spa)}</td><td class="r num">${eur(TC.aut)}</td><td class="r num">${eur(-TC.facture)}</td><td class="r num">${eur(-TC.rembt)}</td><td class="r num">${eur(-TC.depot)}</td><td></td></tr></tfoot></table></div>
+    <p class="muted small">Point de départ : ${eur(cfg.solde)} en caisse le ${dateShort(cfg.debut)} <button class="btn ghost sm" data-act="ccDebut">Modifier</button> · Day Spa : paiements en espèces notés dans la fiche (à leur date), ou règlement noté pour les anciens spas (à la date du spa) ; bons cadeaux payés en espèces à la date d'achat. Un remboursement déjà passé dans eviivo est déjà compté dans les espèces logements : ne le saisissez pas une deuxième fois.</p></section>
+
+    <section class="sec" style="margin-top:18px"><h3>Mouvements saisis en ${y}</h3>
+    ${mvts.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mvts.map(x => `<tr class="click" data-act="mvEdit" data-id="${esc(x.id)}"><td>${dateShort(x.date)}</td><td>${esc(MVT[x.type]?.[0] || x.type)}</td><td class="wrap">${esc(x.libelle || "")}</td><td class="r num">${MVT[x.type]?.[1] > 0 ? "+" : "−"} ${eur(x.montant)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">Aucun dépôt, facture ou remboursement saisi pour ${y}.</div>`}</section>
+
+    ${mixtes.length ? `<section class="sec" style="margin-top:18px"><h3>Day Spa payés en partie en espèces</h3><p class="muted small" style="margin-top:0">Indiquez la part payée en espèces pour qu'elle entre dans le compte caisse.</p><div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mixtes.map(r => `<tr><td>${dateShort(r.date)}</td><td>${esc(r.nom || "")}</td><td>${esc(r.reglement || "")}</td><td class="r num">${eur(r.total)}</td><td class="r" style="width:150px"><input type="text" inputmode="decimal" data-mixte="${esc(r.id)}" value="${esc(cfg.mixtes?.[r.id] ?? "")}" placeholder="dont espèces" style="width:120px;text-align:right"></td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
+  const inp = $("#ccCompte"), ec = $("#ccEcart");
+  inp.addEventListener("input", () => { const v = parseNum(inp.value); if (v == null) { ec.textContent = "l'écart s'affiche ici"; return; } const d = r2(v - soldeAuj); ec.textContent = d === 0 ? "la caisse est juste ✓" : `${d > 0 ? "excédent" : "manque"} de ${eur(Math.abs(d))}`; });
+}
+function openMvt(id, type) {
+  const x = id ? ctx.store.get(COL_CAISSE, id) : { date: todayS(), type: type || "depot", montant: "", libelle: "" }, d = $("#caDlg");
+  if (!x) return;
+  d.innerHTML = `<div class="dh"><h2>${id ? "Modifier le mouvement" : "Nouveau mouvement de caisse"}</h2><button class="iconbtn" type="button" data-x="close" aria-label="Fermer">✕</button></div>
+    <div class="db form">
+      <label class="f">Type<select id="mvType">${Object.entries(MVT).map(([k, [l]]) => `<option value="${k}" ${k === x.type ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <div class="grid2"><label class="f">Date<input type="date" id="mvDate" value="${esc(x.date)}"></label><label class="f">Montant (€)<input type="text" inputmode="decimal" id="mvMt" value="${esc(x.montant)}"></label></div>
+      <label class="f">Libellé<input type="text" id="mvLib" value="${esc(x.libelle || "")}" placeholder="Fournisseur, client, n° de bordereau…"></label>
+    </div>
+    <div class="df">${id ? `<button class="btn ghost" type="button" data-x="del" style="margin-right:auto">Supprimer</button>` : ""}<button class="btn ghost" type="button" data-x="close">Annuler</button><button class="btn" type="button" data-x="save">Enregistrer</button></div>`;
+  d.querySelectorAll("[data-x]").forEach(b => b.addEventListener("click", async ev => {
+    ev.stopPropagation(); const a = b.dataset.x;
+    if (a === "close") return d.close();
+    try {
+      if (a === "del") { if (!confirm("Supprimer ce mouvement ?")) return; await ctx.store.del(COL_CAISSE, id); toast("Mouvement supprimé"); return d.close(); }
+      const mt = parseNum($("#mvMt").value), date = $("#mvDate").value;
+      if (!date || !mt || mt <= 0) return toast("Indiquez une date et un montant positif");
+      await ctx.store.put(COL_CAISSE, id || "cx:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { date, type: $("#mvType").value, montant: r2(mt), libelle: $("#mvLib").value.trim() });
+      toast("Mouvement enregistré"); d.close();
+    } catch (err) { toast("Erreur : " + err.message); }
+  }));
+  d.showModal();
+}
+function openDebut() {
+  const c = cfgCaisse(), d = $("#caDlg");
+  d.innerHTML = `<div class="dh"><h2>Point de départ du compte caisse</h2><button class="iconbtn" type="button" data-x="close" aria-label="Fermer">✕</button></div>
+    <div class="db form"><p class="muted small" style="margin-top:0">Le montant en caisse à une date donnée. Tout ce qui précède cette date est ignoré.</p>
+      <div class="grid2"><label class="f">Date<input type="date" id="cdDate" value="${esc(c.debut)}"></label><label class="f">Montant en caisse ce jour-là (€)<input type="text" inputmode="decimal" id="cdMt" value="${esc(c.solde)}"></label></div></div>
+    <div class="df"><button class="btn ghost" type="button" data-x="close">Annuler</button><button class="btn" type="button" data-x="save">Enregistrer</button></div>`;
+  d.querySelectorAll("[data-x]").forEach(b => b.addEventListener("click", async ev => {
+    ev.stopPropagation(); if (b.dataset.x === "close") return d.close();
+    const debut = $("#cdDate").value, solde = parseNum($("#cdMt").value);
+    if (!debut || solde == null) return toast("Indiquez une date et un montant");
+    await saveCfgCaisse({ debut, solde: r2(solde) }); d.close();
+  }));
+  d.showModal();
+}
+async function saveCfgCaisse(f) {
+  const cur = ctx.store.get(COL_PAR, "ca:caisse") || {}; delete cur.id; delete cur.owner;
+  try { await ctx.store.put(COL_PAR, "ca:caisse", { ...cfgCaisse(), ...cur, ...f }); } catch (e) { toast("Erreur : " + e.message); }
 }
 
 /* ===== Import eviivo ===== */
@@ -600,6 +684,9 @@ async function onClick(e) {
     case "ent": st.ent = b.dataset.k; draw(); break;
     case "detEnt": st.detEnt = b.dataset.k; draw(); break;
     case "filtre": st.filtre = b.dataset.k; draw(); break;
+    case "mvNew": openMvt(null, b.dataset.k); break;
+    case "mvEdit": openMvt(b.dataset.id); break;
+    case "ccDebut": openDebut(); break;
     case "fToggle": st.fOpen = !st.fOpen; draw(); break;
     case "fReset": st.f = { du: "", au: "", canal: "", ch: "" }; draw(); break;
     case "ctFiltre": st.ctFiltre = b.dataset.k; draw(); break;
@@ -631,6 +718,7 @@ async function onChange(e) {
   const t = e.target;
   if (t.id === "dzFile") { lireFichiers([...t.files]); t.value = ""; return; }
   if (t.id === "resYear") { st.resYear = t.value; draw(); return; }
+  if (t.dataset.mixte != null) { const v = parseNum(t.value); const mixtes = { ...(cfgCaisse().mixtes || {}) }; if (v) mixtes[t.dataset.mixte] = r2(v); else delete mixtes[t.dataset.mixte]; await saveCfgCaisse({ mixtes }); return; }
   const fk = { fDu: "du", fAu: "au", fCanal: "canal", fCh: "ch" }[t.id];
   if (fk) { st.f = { ...st.f, [fk]: t.value }; draw(); return; }
   if (t.dataset.etab != null && t.value) {
