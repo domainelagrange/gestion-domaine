@@ -48,6 +48,7 @@ button{cursor:pointer}
 .dotlocal{background:#E8B45A}
 
 .content{padding:28px clamp(16px,3vw,40px) 80px;max-width:1200px;width:100%;display:flex;flex-direction:column;gap:22px}
+.content:has(#caV){max-width:1800px} /* CA : grands tableaux, toute la largeur */
 .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
 h1{font-family:var(--f-display);font-size:28px;margin:0;letter-spacing:-.01em}
 h2{font-family:var(--f-display);font-size:20px;margin:0}
@@ -131,6 +132,9 @@ table.t td.r,table.t th.r{text-align:right}
 table.t th.sortable{cursor:pointer;user-select:none}table.t th.sortable:hover{color:var(--ink,inherit)}table.t th .arr{font-size:10px}
 table.t tr.click{cursor:pointer} table.t tr.click:hover td{background:var(--sunk)}
 table.t tfoot td{font-weight:700;background:var(--sunk)}
+@media (max-width:1500px){.content:has(#caV) table.t th,.content:has(#caV) table.t td{padding:9px 8px}.content:has(#caV) table.t{font-size:13px}.content:has(#caV) table.t thead th{font-size:11px;letter-spacing:.03em}}
+table.t td.wrap{white-space:normal;min-width:140px}
+table.t .badges{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:6px;vertical-align:middle}table.t .badges:empty{display:none}table.t .badges .pill{font-size:11px}
 
 /* ménage */
 .k-semaine{--cc:var(--c-sem);--cs:var(--c-sem-soft)} .k-repassage{--cc:var(--c-rep);--cs:var(--c-rep-soft)} .k-weekend{--cc:var(--c-we);--cs:var(--c-we-soft)}
