@@ -1,7 +1,7 @@
 /* Service worker : rend l'appli installable et la fait démarrer même hors connexion.
    Stratégie « réseau d'abord » pour les fichiers de l'appli : une mise à jour publiée
    est prise en compte au prochain lancement, sans rien réinstaller. */
-const CACHE = "lagrange-v6";
+const CACHE = "lagrange-v7";
 const CORE = ["./", "index.html", "css/app.css", "js/app.js", "js/util.js", "js/store.js", "js/config.js", "js/settings.js",
   "js/tabs/accueil.js", "js/tabs/menage.js", "js/tabs/bons.js", "js/tabs/dayspa.js", "js/tabs/ca.js", "js/tabs/equipe.js", "js/ca/calc.js", "js/ca/eviivo.js", "js/ca/data.js", "js/ca/classeur.js",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "img/logo-domaine.jpg",
