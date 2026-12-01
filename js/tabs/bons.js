@@ -73,6 +73,11 @@ export default {
   update(cols) { if (cols.has("*") || cols.has(C)) { draw(); if ($("#bDlg")?.open && st.viewing) openView(st.viewing, true); } }
 };
 
+/* tri par colonne : un clic = A→Z (ou du plus petit au plus grand), un 2e clic = Z→A, les cases vides restent en bas */
+const COLS = [["code", "Code"], ["pour", "Pour"], ["de", "Offert par"], ["valeur", "Valeur"], ["prix", "Prix", 1], ["reste", "Reste", 1], ["valid", "Valable jusqu'au"], ["statut", "Statut"]];
+const SORT = { code: b => b.code || "", pour: b => (b.pour || "").trim(), de: b => (b.de || b.acheteur || "").trim(), valeur: b => b.type === "montant" ? Number(b.montant) || 0 : (b.prestation || ""),
+  prix: b => b.prix != null ? Number(b.prix) : null, reste: b => b.type === "montant" ? remaining(b) : null, valid: b => b.validJusquau || "", statut: b => status(b)[1] };
+
 function draw() {
   const all = ctx.store.list(C).sort((a, b) => (b.achatLe || "").localeCompare(a.achatLe || "") || (b.createdAt || 0) - (a.createdAt || 0));
   const act = all.filter(b => status(b)[0] === "actif");
@@ -85,11 +90,13 @@ function draw() {
     <div class="kpi"><span class="l">Expirent dans le mois</span><span class="v num">${soon.length}</span><span class="s">${soon.slice(0, 3).map(b => esc(b.code)).join(", ") || "aucun"}</span></div>
     <div class="kpi"><span class="l">Vendus en ${y}</span><span class="v num">${eur(venteAn)}</span><span class="s">hors bons offerts et annulés</span></div>`;
   let list = all;
+  if (st.sort) { const { k, dir } = st.sort, f = SORT[k], cmp = (a, b) => { const x = f(a), y = f(b); return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { sensitivity: "base", numeric: true }); };
+    list = [...all].sort((a, b) => { const ea = f(a) === "" || f(a) == null, eb = f(b) === "" || f(b) == null; return ea !== eb ? (ea ? 1 : -1) : dir * cmp(a, b); }); }
   if (st.filtre === "tous") list = list.filter(b => b.statut !== "annule");
   else list = list.filter(b => status(b)[0] === st.filtre);
-  if (st.q) list = all.filter(b => [b.code, b.pour, b.de, b.acheteur, b.prestation, b.acheteurContact].join(" ").toLowerCase().includes(st.q));
+  if (st.q) list = list.filter(b => [b.code, b.pour, b.de, b.acheteur, b.prestation, b.acheteurContact].join(" ").toLowerCase().includes(st.q));
   const purge = st.filtre === "annule" && !st.q && list.length ? `<div class="actions" style="justify-content:flex-end;margin-bottom:10px"><button class="btn danger" data-act="purge">Supprimer les ${list.length} bon${list.length > 1 ? "s" : ""} annulé${list.length > 1 ? "s" : ""}</button></div>` : "";
-  $("#bList").innerHTML = list.length ? purge + `<div class="tablewrap"><table class="t"><thead><tr><th>Code</th><th>Pour</th><th>Offert par</th><th>Valeur</th><th class="r">Prix</th><th class="r">Reste</th><th>Valable jusqu'au</th><th>Statut</th></tr></thead><tbody>
+  $("#bList").innerHTML = list.length ? purge + `<div class="tablewrap"><table class="t"><thead><tr>${COLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="sort" data-k="${k}" aria-sort="${st.sort?.k === k ? (st.sort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${st.sort?.k === k ? (st.sort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>
     ${list.map(b => { const s = status(b); return `<tr class="click" data-act="view" data-id="${b.id}"><td class="code">${esc(b.code)}</td><td>${esc(b.pour || "")}</td><td>${esc(b.de || b.acheteur || "")}</td><td>${esc(valeur(b))}</td><td class="r num">${b.prix != null ? eur(b.prix) : "—"}</td><td class="r num">${b.type === "montant" ? eur(remaining(b)) : "—"}</td><td>${dateShort(b.validJusquau)}</td><td><span class="pill ${s[2]}">${s[1]}</span></td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="card empty">${st.q ? "Aucun bon ne correspond." : "Aucun bon dans cette liste. Créez-en un avec « Nouveau bon cadeau »."}</div>`;
 }
@@ -375,6 +382,7 @@ async function onClick(ev) {
       case "new": openForm(); break;
       case "close": $("#bDlg").close(); st.viewing = null; break;
       case "type": $("#fType").value = b.dataset.k; syncType(); break;
+      case "sort": { const k = b.dataset.k; st.sort = st.sort?.k === k ? { k, dir: -st.sort.dir } : { k, dir: 1 }; draw(); break; }
       case "filtre": st.filtre = b.dataset.k; root.querySelectorAll("#bSeg button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); break;
       case "view": openView(b.dataset.id); break;
       case "edit": openForm(st.viewing); break;
