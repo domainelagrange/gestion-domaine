@@ -84,3 +84,8 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table public.members;
 exception when duplicate_object then null; end $$;
+
+-- Les fonctions internes ne sont pas appelables depuis l'extérieur
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.my_role() from public, anon;
+grant execute on function public.my_role() to authenticated;
