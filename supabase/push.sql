@@ -1,7 +1,6 @@
 -- Notifications sur le téléphone pour le planning ménage (Web Push).
--- À exécuter après schema.sql. La clé partagée « push_key » est rangée dans le coffre (Vault) :
---   select vault.create_secret('<clé>', 'push_key');
--- et la même valeur est donnée à la fonction notify-menage (secret PUSH_KEY), avec VAPID_PUBLIC et VAPID_PRIVATE.
+-- À exécuter après schema.sql. Les clés sont rangées dans le coffre (Vault), voir en bas du fichier :
+--   push_key (clé partagée entre la base et la fonction), vapid_public, vapid_private.
 
 create extension if not exists pg_net with schema extensions;
 
@@ -53,3 +52,13 @@ revoke execute on function public.notify_menage() from public, anon, authenticat
 drop trigger if exists records_notify_menage on public.records;
 create trigger records_notify_menage after insert or update on public.records
   for each row execute function public.notify_menage();
+
+-- Clés lues par la fonction notify-menage (avec la clé service uniquement) : rangées dans le coffre
+--   select vault.create_secret('<clé privée VAPID>', 'vapid_private');
+--   select vault.create_secret('<clé publique VAPID>', 'vapid_public');
+create or replace function public.push_config() returns jsonb
+language sql security definer set search_path = public as $$
+  select jsonb_object_agg(name, decrypted_secret) from vault.decrypted_secrets where name in ('push_key', 'vapid_public', 'vapid_private');
+$$;
+revoke execute on function public.push_config() from public, anon, authenticated;
+grant execute on function public.push_config() to service_role;

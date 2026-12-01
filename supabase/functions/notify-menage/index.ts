@@ -6,7 +6,16 @@ import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-webpush.setVapidDetails("mailto:lagrange.ungersheim@gmail.com", Deno.env.get("VAPID_PUBLIC")!, Deno.env.get("VAPID_PRIVATE")!);
+/* clés rangées dans le coffre de la base (voir supabase/push.sql) */
+let keys: Record<string, string> | null = null;
+async function loadKeys() {
+  if (keys) return keys;
+  const { data, error } = await sb.rpc("push_config");
+  if (error || !data) throw new Error("clés introuvables");
+  keys = data as Record<string, string>;
+  webpush.setVapidDetails("mailto:lagrange.ungersheim@gmail.com", keys.vapid_public, keys.vapid_private);
+  return keys;
+}
 
 type Req = { date?: string; time?: string; gite?: string; task?: string; takenBy?: string | null; takenName?: string | null };
 
@@ -39,7 +48,8 @@ async function send(userIds: string[], title: string, body: string, actor?: stri
 }
 
 Deno.serve(async (req) => {
-  if (req.method !== "POST" || req.headers.get("x-push-key") !== Deno.env.get("PUSH_KEY")) return new Response("refusé", { status: 403 });
+  const k = await loadKeys();
+  if (req.method !== "POST" || !k.push_key || req.headers.get("x-push-key") !== k.push_key) return new Response("refusé", { status: 403 });
   const { op, old, new: cur, actor } = await req.json() as { op: string; old: Req | null; new: Req; actor: string | null };
   const future = (cur.date || "") >= today();
   let n = 0;
