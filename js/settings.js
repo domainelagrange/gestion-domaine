@@ -8,7 +8,7 @@ export const DEFAULTS = {
   dayspa: {
     prix: { express: { pp: 18 }, relaxation: { pp: 39 }, detente: { base: 120, supp: 30 }, privilege: { base: 180, supp: 35 } },
     pct: 50,
-    dur: { express: 60, relaxation: 120, detente: 240, privilege: 240 },
+    dur: { express: 60, relaxation: 150, detente: 240, privilege: 240 },
     debut: { express: "", relaxation: "", detente: "14:00", privilege: "14:00" },
     gmail: "lagrange.ungersheim@gmail.com",
     objetI: 'DAY SPA INSPIRATION - Formule "{F}" - Domaine La Grange Ungersheim',
