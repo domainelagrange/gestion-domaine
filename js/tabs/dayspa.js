@@ -40,7 +40,7 @@ function model() {
   return { c, known, ask, askT: D.ask.t, salut: (D.civ || "Madame") + (D.nom.trim() ? " " + D.nom.trim() : "") + ",",
     intro: ["Merci pour votre réservation.", "Nous nous engageons à vous offrir la meilleure expérience possible.", "Si vous avez des questions, n'hésitez pas à nous contacter."],
     formule: NOMS[D.f], date: dfmt(D.date), h1: hfmt(D.h1), h2: hfmt(D.h2),
-    regl: D.viaBon ? "Votre Day Spa est réglé par votre bon cadeau." : (c.g ? "Règlement du solde sur place" : "Règlement sur place") + " en espèces, CB ou chèques ANCV.", note: D.note.trim(),
+    regl: D.viaBon ? "Votre Day Spa est réglé par votre bon cadeau. Merci de bien vouloir le présenter à votre arrivée." : (c.g ? "Règlement du solde sur place" : "Règlement sur place") + " en espèces, CB ou chèques ANCV.", note: D.note.trim(),
     fin: c.g ? "Nous restons à votre disposition pour toute question et vous souhaitons d'ores et déjà une agréable parenthèse de détente." : "" };
 }
 function toText(M) {
