@@ -74,6 +74,8 @@ h3{font-size:12.5px;margin:0;text-transform:uppercase;letter-spacing:.07em;color
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media (max-width:520px){.grid2,.grid3{grid-template-columns:1fr}}
 .form{display:flex;flex-direction:column;gap:14px}
+.form>*,.sec>*{flex-shrink:0}
+.form>.seg{align-self:flex-start}
 label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:var(--muted)}
 input[type=text],input[type=email],input[type=tel],input[type=password],input[type=date],input[type=time],input[type=number],input[type=url],input[type=search],select,textarea{
   width:100%;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);font-size:15px;font-weight:500;color:var(--ink)}

@@ -1,6 +1,7 @@
 /* Onglet Bons cadeaux : création avec code unique, impression au modèle « Carte cadeau Domaine La Grange », suivi */
 import { $, esc, todayS, addMonths, dateFr, dateShort, eur, num, toast, download, csv } from "../util.js";
-import { settings } from "../settings.js";
+import { settings, saveSettings } from "../settings.js";
+import { uid } from "../util.js";
 
 const C = "bons";
 const PAIEMENTS = ["CB", "Espèces", "Chèque", "Virement", "Chèque ANCV", "Boutique en ligne", "Offert"];
@@ -32,7 +33,7 @@ export default {
     ctx = c; root = el; st = { q: "", filtre: "actif", editing: null };
     el.innerHTML = `
       <div class="page-head"><div><h1>Bons cadeaux</h1><p class="sub">Chaque bon a un code unique. Retrouvez-le, imprimez-le, déduisez ce qui a été consommé.</p></div>
-        <div class="actions"><button class="btn line" data-act="export">Exporter (tableur)</button><button class="btn" data-act="new">Nouveau bon cadeau</button></div></div>
+        <div class="actions"><button class="btn line" data-act="export">Exporter (tableur)</button><button class="btn ghost" data-act="catalogue">Catalogue des prestations</button><button class="btn" data-act="new">Nouveau bon cadeau</button></div></div>
       <div class="kpis" id="bKpis"></div>
       <div class="toolbar">
         <input type="search" id="bQ" placeholder="Rechercher un code, un nom…" aria-label="Rechercher">
@@ -61,8 +62,8 @@ function draw() {
   let list = all;
   if (st.filtre !== "tous") list = list.filter(b => status(b)[0] === st.filtre);
   if (st.q) list = all.filter(b => [b.code, b.pour, b.de, b.acheteur, b.prestation, b.acheteurContact].join(" ").toLowerCase().includes(st.q));
-  $("#bList").innerHTML = list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Code</th><th>Pour</th><th>Offert par</th><th>Valeur</th><th class="r">Reste</th><th>Valable jusqu'au</th><th>Statut</th></tr></thead><tbody>
-    ${list.map(b => { const s = status(b); return `<tr class="click" data-act="view" data-id="${b.id}"><td class="code">${esc(b.code)}</td><td>${esc(b.pour || "")}</td><td>${esc(b.de || b.acheteur || "")}</td><td>${esc(valeur(b))}</td><td class="r num">${b.type === "montant" ? eur(remaining(b)) : "—"}</td><td>${dateShort(b.validJusquau)}</td><td><span class="pill ${s[2]}">${s[1]}</span></td></tr>`; }).join("")}
+  $("#bList").innerHTML = list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Code</th><th>Pour</th><th>Offert par</th><th>Valeur</th><th class="r">Prix</th><th class="r">Reste</th><th>Valable jusqu'au</th><th>Statut</th></tr></thead><tbody>
+    ${list.map(b => { const s = status(b); return `<tr class="click" data-act="view" data-id="${b.id}"><td class="code">${esc(b.code)}</td><td>${esc(b.pour || "")}</td><td>${esc(b.de || b.acheteur || "")}</td><td>${esc(valeur(b))}</td><td class="r num">${b.prix != null ? eur(b.prix) : "—"}</td><td class="r num">${b.type === "montant" ? eur(remaining(b)) : "—"}</td><td>${dateShort(b.validJusquau)}</td><td><span class="pill ${s[2]}">${s[1]}</span></td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="card empty">${st.q ? "Aucun bon ne correspond." : "Aucun bon dans cette liste. Créez-en un avec « Nouveau bon cadeau »."}</div>`;
 }
 
@@ -77,9 +78,10 @@ function openForm(id) {
       <input type="hidden" id="fType" value="${b?.type || "montant"}">
       <div class="grid2">
         <label class="f" id="wMontant">Montant du bon (€)<input type="text" inputmode="decimal" id="fMontant" value="${esc(b?.montant ?? "")}"></label>
-        <label class="f" id="wPresta" hidden>Prestation offerte<input type="text" id="fPresta" maxlength="120" value="${esc(b?.prestation || "")}" placeholder="ex. Day Spa Détente pour 2"></label>
-        <label class="f">Prix payé (€)<input type="text" inputmode="decimal" id="fPrix" value="${esc(b?.prix ?? "")}" placeholder="vide = montant du bon"></label>
+        <label class="f" id="wCat" hidden>Prestation du catalogue<select id="fCat"><option value="">— Autre (saisie libre) —</option>${catalogue().filter(p => p.actif !== false || p.nom === b?.prestation).map(p => `<option value="${esc(p.id)}" ${p.nom === b?.prestation ? "selected" : ""}>${esc(p.nom)}${p.prix != null ? " · " + eur(p.prix) : ""}</option>`).join("")}</select></label>
+        <label class="f">Prix (€) · compta et récaps, jamais imprimé<input type="text" inputmode="decimal" id="fPrix" value="${esc(b?.prix ?? "")}" placeholder="vide = montant du bon"></label>
       </div>
+      <label class="f" id="wPresta" hidden>Prestation imprimée sur le bon<input type="text" id="fPresta" maxlength="120" value="${esc(b?.prestation || "")}" placeholder="ex. Day Spa Détente pour 2"></label>
       <div class="grid2">
         <label class="f">Pour (bénéficiaire)<input type="text" id="fPour" maxlength="60" value="${esc(b?.pour || "")}"></label>
         <label class="f">De la part de<input type="text" id="fDe" maxlength="80" value="${esc(b?.de || "")}"></label>
@@ -99,12 +101,17 @@ function openForm(id) {
     <div class="df"><button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">${b ? "Enregistrer" : "Créer le bon"}</button></div>
   </form>`;
   syncType();
+  $("#fCat").addEventListener("change", () => {
+    const p = catalogue().find(x => x.id === $("#fCat").value); if (!p) return;
+    $("#fPresta").value = p.nom; if (p.prix != null) $("#fPrix").value = String(p.prix).replace(".", ",");
+  });
   $("#bForm").addEventListener("submit", saveForm);
   d.showModal();
 }
 function syncType() {
   const t = $("#fType").value;
-  $("#wMontant").hidden = t !== "montant"; $("#wPresta").hidden = t !== "prestation";
+  $("#wMontant").hidden = t !== "montant"; $("#wPresta").hidden = t !== "prestation"; $("#wCat").hidden = t !== "prestation";
+  $("#fPrix").placeholder = t === "montant" ? "vide = montant du bon" : "prix de vente de la prestation";
   root.querySelectorAll('#bForm [data-act="type"]').forEach(x => x.setAttribute("aria-pressed", x.dataset.k === t));
 }
 async function saveForm(ev) {
@@ -134,7 +141,8 @@ function openView(id, keepOpen) {
       <dl class="kv">
         <dt>Valeur</dt><dd><b>${esc(valeur(b))}</b>${b.type === "montant" ? ` · reste <b>${eur(remaining(b))}</b>` : ""}</dd>
         <dt>Pour</dt><dd>${esc(b.pour || "—")}</dd><dt>De la part de</dt><dd>${esc(b.de || "—")}</dd>
-        <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(b.paiement || "")}${b.prix != null ? " · " + eur(b.prix) : ""}</dd>
+        <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(b.paiement || "")}</dd>
+        <dt>Prix (compta)</dt><dd>${b.prix != null ? eur(b.prix) : "—"} <span class="muted small">non imprimé</span></dd>
         <dt>Valable jusqu'au</dt><dd>${dateFr(b.validJusquau)}</dd>
         <dt>Acheteur</dt><dd>${esc([b.acheteur, b.acheteurContact].filter(Boolean).join(" · ") || "—")}</dd>
         ${b.message ? `<dt>Petit mot</dt><dd>${esc(b.message)}</dd>` : ""}${b.note ? `<dt>Note</dt><dd>${esc(b.note)}</dd>` : ""}
@@ -161,6 +169,38 @@ function openView(id, keepOpen) {
     try { await ctx.store.patch(C, b.id, patch); toast("Utilisation enregistrée"); } catch (e) { toast("Erreur : " + e.message); }
   });
   if (!keepOpen && !d.open) d.showModal();
+}
+
+/* ---------- catalogue des prestations (prix jamais imprimé) ---------- */
+function catalogue() { return [...(settings().bons.prestations || [])].sort((a, b) => (a.actif === false) - (b.actif === false) || a.nom.localeCompare(b.nom)); }
+async function saveCatalogue(list) { const cur = settings().bons; await saveSettings({ bons: { ...cur, prestations: list } }); }
+function openCatalogue() {
+  st.viewing = null; st.catEdit = st.catEdit ?? null;
+  const d = $("#bDlg"), list = catalogue(), ed = list.find(p => p.id === st.catEdit);
+  d.innerHTML = `<div class="dh"><h2>Catalogue des prestations</h2><button class="iconbtn" data-act="close" aria-label="Fermer">✕</button></div>
+    <div class="db sec">
+      <p class="muted small" style="margin:0">Le nom est imprimé sur le bon ; le prix sert uniquement à la compta et aux récaps.</p>
+      ${list.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Prestation</th><th class="r">Prix</th><th></th></tr></thead><tbody>
+        ${list.map(p => `<tr><td>${esc(p.nom)}${p.description ? `<div class="muted small" style="white-space:normal">${esc(p.description)}</div>` : ""}${p.actif === false ? ` <span class="pill off">Retirée</span>` : ""}</td><td class="r num">${p.prix != null ? eur(p.prix) : "—"}</td>
+        <td class="r"><div class="actions"><button class="btn sm ghost" data-act="catEdit" data-id="${esc(p.id)}">Modifier</button><button class="btn sm line" data-act="catToggle" data-id="${esc(p.id)}">${p.actif === false ? "Remettre" : "Retirer"}</button></div></td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="card empty">Aucune prestation pour l'instant.</div>`}
+      <form class="card form" id="catForm" style="padding:14px">
+        <h3>${ed ? "Modifier la prestation" : "Ajouter une prestation"}</h3>
+        <div class="grid2"><label class="f">Nom (imprimé sur le bon)<input type="text" id="cNom" maxlength="120" required value="${esc(ed?.nom || "")}"></label>
+        <label class="f">Prix (€)<input type="text" inputmode="decimal" id="cPrix" value="${esc(ed?.prix ?? "")}"></label></div>
+        <label class="f">Description interne (facultatif)<input type="text" id="cDesc" maxlength="300" value="${esc(ed?.description || "")}"></label>
+        <div class="actions" style="justify-content:flex-start"><button class="btn" type="submit">${ed ? "Enregistrer" : "Ajouter"}</button>${ed ? `<button class="btn ghost" type="button" data-act="catCancel">Annuler</button>` : ""}</div>
+      </form>
+    </div>`;
+  $("#catForm").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const nom = $("#cNom").value.trim(); if (!nom) return;
+    const item = { id: ed?.id || uid(), nom, prix: num($("#cPrix").value), description: $("#cDesc").value.trim(), actif: ed?.actif ?? true };
+    const all = settings().bons.prestations || [];
+    try { await saveCatalogue(ed ? all.map(p => p.id === ed.id ? item : p) : [...all, item]); st.catEdit = null; toast(ed ? "Prestation modifiée" : "Prestation ajoutée"); openCatalogue(); }
+    catch (e) { toast("Erreur : " + e.message); }
+  });
+  if (!d.open) d.showModal();
 }
 
 /* ---------- impression : modèle « Carte cadeau Domaine La Grange » (A4 paysage, recto + intérieur) ---------- */
@@ -217,6 +257,10 @@ async function onClick(ev) {
   try {
     switch (a) {
       case "new": openForm(); break;
+      case "catalogue": st.catEdit = null; openCatalogue(); break;
+      case "catEdit": st.catEdit = b.dataset.id; openCatalogue(); break;
+      case "catCancel": st.catEdit = null; openCatalogue(); break;
+      case "catToggle": { const all = settings().bons.prestations || []; await saveCatalogue(all.map(p => p.id === b.dataset.id ? { ...p, actif: p.actif === false } : p)); openCatalogue(); break; }
       case "close": $("#bDlg").close(); st.viewing = null; break;
       case "type": $("#fType").value = b.dataset.k; syncType(); break;
       case "filtre": st.filtre = b.dataset.k; root.querySelectorAll("#bSeg button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); break;

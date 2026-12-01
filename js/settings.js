@@ -4,7 +4,7 @@ import { store } from "./store.js";
 export const DEFAULTS = {
   gites: ["La Grange", "L'Inspiration", "L'Authentique"],
   menage: { rates: { semaine: 15.5, repassage: 16, weekend: 25 } },
-  bons: { validiteMois: 12, prefixe: "LG" },
+  bons: { validiteMois: 12, prefixe: "LG", prestations: [] },
   dayspa: {
     prix: { express: { pp: 18 }, relaxation: { pp: 39 }, detente: { base: 120, supp: 30 }, privilege: { base: 180, supp: 35 } },
     pct: 50,
