@@ -40,6 +40,8 @@ export async function go(id, opts = {}) {
 function drawNav() {
   $("#nav").innerHTML = tabsForRole().map(t =>
     `<button data-tab="${t.id}" ${t.id === current ? 'aria-current="page"' : ""}>${t.icon}<span>${esc(t.label)}</span></button>`).join("");
+  /* sur téléphone, la barre d'onglets défile : on garde l'onglet ouvert visible */
+  $("#nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 function drawFoot() {
   const live = store.shared;
