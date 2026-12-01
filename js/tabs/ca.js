@@ -181,7 +181,7 @@ function drawTaxe() {
   el.innerHTML = `<div class="tablewrap" style="max-height:46vh"><table class="t"><thead><tr><th>Nuit du</th>${E.map(e => `<th class="r">${esc(entNom(e))}<br>unités</th><th class="r">adultes</th><th class="r">enfants</th><th class="r">taxe</th>`).join("")}</tr></thead><tbody>
     ${R.jours.map(j => `<tr><td>${dateShort(j.date)}</td>${E.map(e => `<td class="r num">${j.ents[e].u || ""}</td><td class="r num">${j.ents[e].ad || ""}</td><td class="r num">${j.ents[e].enf || ""}</td><td class="r num muted">${j.ents[e].taxe ? eur(j.ents[e].taxe) : ""}</td>`).join("")}</tr>`).join("")}
     </tbody><tfoot><tr><td>Total</td>${E.map(e => { const t = tot(e); return `<td class="r num">${t.u}</td><td class="r num">${t.ad}</td><td class="r num">${t.enf}</td><td class="r num">${eur(t.taxe)}</td>`; }).join("")}</tr></tfoot></table></div>
-    <p class="muted small">${R.sejours.length} séjour(s) confirmé(s) sur la période. Unités = chambres ou gîtes occupés cette nuit-là (L'Inspiration louée en gîte entier = 1 unité). Adultes et enfants = personnes présentes la nuit qui commence ce jour-là. Taxe = adultes × taux du logement (Réglages). Le fichier contient aussi le détail par séjour.</p>`;
+    <p class="muted small">${R.sejours.length} séjour(s) confirmé(s) sur la période${R.exclus.length ? `, sans les ${R.exclus.length} séjour(s) Airbnb (${R.exclus.reduce((a, s) => a + s.ad * s.nuits, 0)} nuits d'adultes), dont Airbnb reverse lui-même la taxe` : ""}. Unités = chambres ou gîtes occupés cette nuit-là (L'Inspiration louée en gîte entier = 1 unité). Adultes et enfants = personnes présentes la nuit qui commence ce jour-là. Taxe = adultes × taux du logement (Réglages). Le fichier contient aussi le détail par séjour.</p>`;
 }
 function csvTaxe() {
   lireTaxe(); const R = rapportTaxe(); if (!R) return toast("Choisissez une période et au moins un logement");
@@ -190,7 +190,9 @@ function csvTaxe() {
     ...R.jours.map(j => [j.date, ...E.flatMap(e => [j.ents[e].u, j.ents[e].ad, j.ents[e].enf, j.ents[e].taxe])].map(n)),
     ["Total", ...E.flatMap(e => { const a = R.jours.map(j => j.ents[e]); return [a.reduce((x, o) => x + o.u, 0), a.reduce((x, o) => x + o.ad, 0), a.reduce((x, o) => x + o.enf, 0), r2(a.reduce((x, o) => x + o.taxe, 0))]; })].map(n),
     [], ["Détail par séjour"], ["N°", "Logement", "Chambre", "Client", "Arrivée", "Départ", "Nuits sur la période", "Adultes", "Enfants", "Taxe", "Canal"],
-    ...R.sejours.map(s => [s.id, entNom(s.ent), chNom(s.ch), s.client, s.arr, s.dep, s.nuits, s.ad, s.enf, s.taxe, s.canal].map(n))];
+    ...R.sejours.map(s => [s.id, entNom(s.ent), chNom(s.ch), s.client, s.arr, s.dep, s.nuits, s.ad, s.enf, s.taxe, s.canal].map(n)),
+    ...(R.exclus.length ? [[], ["Non comptés : taxe collectée et reversée par Airbnb"], ["N°", "Logement", "Chambre", "Client", "Arrivée", "Départ", "Nuits sur la période", "Adultes", "Enfants", "", "Canal"],
+      ...R.exclus.map(s => [s.id, entNom(s.ent), chNom(s.ch), s.client, s.arr, s.dep, s.nuits, s.ad, s.enf, "", s.canal].map(n))] : [])];
   download(`taxe-sejour-${st.tx.du}-au-${st.tx.au}.csv`, csv(rows), "text/csv");
 }
 
