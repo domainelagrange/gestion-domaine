@@ -104,11 +104,12 @@ function dessiner() {
   const f = ficheDe(ctx.store, sejId) || {}, rep = f.reponses, d = donneesContrat(ctx.store, s, f), lang = f.lang || "fr";
   const pr = prixContrat(d.ttc, d.tva), v = x => esc(x ?? "");
   const etat = rep ? `<span class="pill ok">reçu le ${dateShort(f.recuLe?.slice(0, 10))} à ${esc(f.recuLe?.slice(11, 16))}</span>`
-    : f.envoyeLe ? `<span class="pill wait">envoyé le ${dateShort(f.envoyeLe)}, pas encore rempli</span>` : `<span class="pill off">pas encore envoyé</span>`;
+    : s.ct?.form ?? f.envoyeLe ? `<span class="pill wait">envoyé${f.envoyeLe ? " le " + dateShort(f.envoyeLe) : ""}, pas encore rempli</span>` : `<span class="pill off">pas encore envoyé</span>`;
+  const formOk = s.ct?.form ?? !!f.envoyeLe;
   const auto = d._auto, sal = salutDe(s, f);
   dlg.innerHTML = `<div class="dh"><h2>Fiche client · ${esc(s.client)} <span class="muted small" style="font-weight:500">${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
   <div class="db form" style="max-height:76vh">
-    <h3>Formulaire client ${etat}</h3>
+    <h3>Formulaire client ${etat} ${rep ? "" : `<label style="font-size:13px;font-weight:500;text-transform:none;letter-spacing:0;display:inline-flex;gap:6px;align-items:center;margin-left:6px"><input type="checkbox" data-s2="form" ${formOk ? "checked" : ""}> formulaire envoyé</label>`}</h3>
     <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <div class="seg">${LANGS.map(([k, n]) => `<button type="button" data-a="lang" data-k="${k}" aria-pressed="${k === lang}">${n}</button>`).join("")}</div>
       <button class="btn" type="button" data-a="mail">Envoyer le lien par e-mail</button>
@@ -189,6 +190,10 @@ function salutDe(s, f = {}) {
   return { choix: ["f", "m", "x"].includes(f.civ) ? f.civ : "auto", auto, civ, nom: f.nomSalut || nomDeFamille(nomComplet), prenom: prenomDe(nomComplet) };
 }
 async function onChange(e) {
+  if (e.target.dataset.s2 === "form") { /* décocher : retour à « formulaire à envoyer » */
+    const s = ctx.store.get(COL_SEJ, sejId), data = { ...s, ct: { ...(s.ct || {}), form: e.target.checked } }; delete data.id; delete data.owner;
+    await ctx.store.put(COL_SEJ, s.id, data); dessiner(); return;
+  }
   const k = e.target.dataset.s; if (!k) return;
   await enregistrer({ [k]: e.target.value.trim() }); dessiner();
 }
@@ -212,13 +217,15 @@ async function onClick(e) {
       }
       case "voir": { const f = await assurerJeton(); window.open(lienFormulaire(f.token, f.lang), "_blank", "noopener"); dessiner(); break; }
       case "mail": {
-        const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {};
+        const f = await assurerJeton(), l = f.lang || "fr";
+        /* destinataire : le courriel de la fiche (corrigé à la main, même pas encore enregistré) ou celui du formulaire */
+        const email = String(donneesContrat(ctx.store, s, { ...f, contrat: { ...(f.contrat || {}), ...lireContrat(s) } }).email || "").trim();
         const M = mailFormulaire(l, { ...salutDe(s, f), arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
         const g = settings().dayspa.gmail, enc = encodeURIComponent;
         const ok = await copieMail(M);
-        window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(rep.email || "")}&su=${enc(M.su)}${ok ? "" : "&body=" + enc(M.txt)}`, "_blank", "noopener");
+        window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(email)}&su=${enc(M.su)}${ok ? "" : "&body=" + enc(M.txt)}`, "_blank", "noopener");
         await enregistrer({ envoyeLe: new Date().toISOString().slice(0, 10) });
-        if (!s.ct?.form) { const data = { ...s, ct: { ...(s.ct || {}), form: true } }; delete data.id; delete data.owner; await ctx.store.put(COL_SEJ, s.id, data); }
+        if (s.ct?.form !== true) { const data = { ...s, ct: { ...(s.ct || {}), form: true } }; delete data.id; delete data.owner; await ctx.store.put(COL_SEJ, s.id, data); }
         toast(ok ? "Mail copié et Gmail ouvert : cliquez dans le message, Ctrl + V, ajoutez l'adresse si besoin, puis envoyez." : "Gmail ouvert avec le mail en texte simple : ajoutez l'adresse du client si besoin, puis envoyez.");
         dessiner(); break;
       }
