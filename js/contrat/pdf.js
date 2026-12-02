@@ -1,6 +1,6 @@
 /* Contrat de location temporaire du gîte La Grange, en PDF (texte du modèle Word d'Amaury).
    Le PDF est créé dans le navigateur avec jsPDF (texte réel, sélectionnable : DocuSign le lit tel quel).
-   d = { nom, adresse, tel, email, arr, dep, hArr, hDep, ad, enf, ttc, tva } */
+   d = { nom, adresse, tel, email, arr, dep, hArr, hDep, ad, enf, bebe, anim, animType, ttc, tva } */
 
 const BAILLEUR = ["SASU IG GESTION", "11, rue de Raedersheim", "68190 UNGERSHEIM", "Tél : +33 (0)7 83 35 44 66", "Email : contact@la-grange.alsace"];
 const SIRET = "SIRET 899 409 387 00011";
@@ -13,9 +13,14 @@ export const GITE_GRANGE = {
 export const m2 = n => { const [e, c] = (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).split("."); return e.replace(/\B(?=(\d{3})+(?!\d))/g, " ") + "," + c; };
 const dfr = s => s ? s.split("-").reverse().join("/") : "";
 export const prixContrat = (ttc, tva = 0.1) => { const ht = Math.round(ttc / (1 + tva) * 100) / 100; return { ttc, ht, tva: Math.round((ttc - ht) * 100) / 100, taux: tva }; };
-export const personnesTxt = (ad, enf) => {
-  ad = +ad || 0; enf = +enf || 0;
-  const a = `${ad} adulte${ad > 1 ? "s" : ""}`; return enf ? `${a} et ${enf} enfant${enf > 1 ? "s" : ""}` : a;
+/* « 2 adultes, 1 enfant, 1 bébé et 1 animal de compagnie (chien) » */
+export const personnesTxt = ({ ad, enf, bebe, anim, animType } = {}) => {
+  ad = +ad || 0; enf = +enf || 0; bebe = +bebe || 0; anim = +anim || 0;
+  const L = [`${ad} adulte${ad > 1 ? "s" : ""}`];
+  if (enf) L.push(`${enf} enfant${enf > 1 ? "s" : ""}`);
+  if (bebe) L.push(`${bebe} bébé${bebe > 1 ? "s" : ""}`);
+  if (anim) L.push(`${anim} ${anim > 1 ? "animaux" : "animal"} de compagnie${String(animType || "").trim() ? ` (${String(animType).trim()})` : ""}`);
+  return L.length > 1 ? L.slice(0, -1).join(", ") + " et " + L[L.length - 1] : L[0];
 };
 
 let lib = null;
@@ -68,7 +73,7 @@ export async function contratPDF(d) {
   ligne("Téléphone", d.tel);
   ligne("Courriel", d.email);
   para("Désigné ci-après sous le « locataire » il est convenu ce qui suit", { gap: 4 });
-  para(`Le bailleur met à la disposition du locataire pour la période du ${dfr(d.arr)} à partir de ${d.hArr || "17h"} au ${dfr(d.dep)} avant ${d.hDep || "10h"} pour ${personnesTxt(d.ad, d.enf)}.`, { st: "bold" });
+  para(`Le bailleur met à la disposition du locataire pour la période du ${dfr(d.arr)} à partir de ${d.hArr || "17h"} au ${dfr(d.dep)} avant ${d.hDep || "10h"} pour ${personnesTxt(d)}.`, { st: "bold" });
   para("Le bien suivant :", { gap: 2 });
   GITE_GRANGE.bien.forEach(l => para(l, { indent: 12, gap: 0, justify: false })); y += 3.2;
   para(`Le logement correspond à une capacité maximale de ${GITE_GRANGE.capacite} personnes. Si le nombre de locataires dépasse la capacité indiquée lors de la réservation le propriétaire se réserve le droit de rompre le contrat, le prix de la location restant acquis en dédommagement au bailleur, ou de réclamer un supplément par personne supplémentaire.`);
