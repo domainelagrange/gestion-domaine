@@ -31,7 +31,7 @@ export default {
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
     el.addEventListener("input", e => {
-      if (e.target.id !== "ctQ") return;
+      if (e.target.id !== "ctQ" || !$("#ctV")) return;
       st.q = e.target.value; clearTimeout(onChange.t);
       onChange.t = setTimeout(() => { const pos = e.target.selectionStart; draw(); const i = $("#ctQ"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 200);
     });
@@ -108,7 +108,8 @@ function draw() {
 }
 
 async function onClick(e) {
-  const b = e.target.closest("[data-act]"); if (!b || !root.contains(b)) return;
+  /* le conteneur est partagé entre onglets : on n'agit que si l'onglet Contrats est affiché */
+  const b = e.target.closest("[data-act]"); if (!b || !root.contains(b) || !$("#ctV")) return;
   switch (b.dataset.act) {
     case "ent": st.ent = b.dataset.k; draw(); break;
     case "vue": st.vue = b.dataset.k; draw(); break;
@@ -119,7 +120,7 @@ async function onClick(e) {
   }
 }
 async function onChange(e) {
-  const t = e.target;
+  const t = e.target; if (!$("#ctV")) return;
   const fk = { cfDu: "du", cfAu: "au", cfCanal: "canal", cfEtape: "etape" }[t.id];
   if (fk) { st.f = { ...st.f, [fk]: t.value }; draw(); return; }
   if (t.dataset.act === "ct") {

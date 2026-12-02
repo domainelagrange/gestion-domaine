@@ -191,15 +191,24 @@ async function onClick(e) {
       case "nonpret": { const data = await enregistrer(); delete data.contratLe; await ctx.store.put(COL_FC, ficheId(sejId), data); toast("Contrat remis en « non prêt »"); dessiner(); break; }
       case "pdf": {
         /* contrat incomplet : PDF possible (essai), mais il n'est pas marqué « prêt » */
-        const f0 = await enregistrer(), d0 = donneesContrat(ctx.store, s, f0);
+        const fx = ficheDe(ctx.store, sejId) || {}, d0 = donneesContrat(ctx.store, s, { ...fx, contrat: lireContrat(s) });
         const manque = [["nom", "nom"], ["adresse", "adresse"], ["tel", "téléphone"], ["email", "courriel"]].filter(([k]) => !String(d0[k] || "").trim()).map(([, l]) => l);
         if (manque.length && !confirm(`Il manque : ${manque.join(", ")}.\nTélécharger quand même un PDF d'essai ? Le contrat ne sera pas marqué « prêt ».`)) break;
+        /* « Enregistrer sous » : choix du dossier, Chrome / Edge s'en souviennent pour la fois suivante */
+        let fichier = null;
+        if (window.showSaveFilePicker) {
+          try {
+            fichier = await window.showSaveFilePicker({ id: "contrats-location", startIn: "documents", suggestedName: nomFichierContrat(d0), types: [{ description: "Contrat PDF", accept: { "application/pdf": [".pdf"] } }] });
+          } catch (e) { if (e.name === "AbortError") break; fichier = null; } // fenêtre fermée : rien n'est fait ; autre souci : téléchargement classique
+        }
         b.disabled = true; b.textContent = "Création du PDF…";
-        const f = manque.length ? f0 : await enregistrer({ contratLe: new Date().toISOString().slice(0, 10) });
+        const f = await enregistrer(manque.length ? {} : { contratLe: new Date().toISOString().slice(0, 10) });
         const d = donneesContrat(ctx.store, s, f);
         const doc = await contratPDF(d);
-        doc.save(nomFichierContrat(d));
-        toast(manque.length ? "PDF d'essai téléchargé (contrat incomplet, pas marqué prêt)." : "Contrat prêt et téléchargé (dossier Téléchargements) : à envoyer par DocuSign.");
+        if (fichier) { const w = await fichier.createWritable(); await w.write(doc.output("blob")); await w.close(); }
+        else doc.save(nomFichierContrat(d));
+        const ou = fichier ? `enregistré : ${fichier.name}` : "téléchargé (dossier Téléchargements)";
+        toast(manque.length ? `PDF d'essai ${ou} (contrat incomplet, pas marqué prêt).` : `Contrat prêt et ${ou} : à envoyer par DocuSign.`);
         dessiner(); break;
       }
     }

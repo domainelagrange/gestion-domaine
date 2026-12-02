@@ -707,7 +707,7 @@ async function onClick(e) {
     case "fReset": st.f = { du: "", au: "", canal: "", ch: "" }; draw(); break;
     case "sort": st.sort = st.sort[0] === b.dataset.k ? [b.dataset.k, -st.sort[1]] : [b.dataset.k, b.dataset.k === "arr" ? 1 : -1]; draw(); break;
     case "open": openFiche(b.dataset.id); break;
-    case "fiche": if (!RO()) { if ($("#caDlg").open) $("#caDlg").close(); ouvrirFiche(ctx, b.dataset.id); } break;
+    case "fiche": if (!RO() && $("#caV")) { if ($("#caDlg")?.open) $("#caDlg").close(); ouvrirFiche(ctx, b.dataset.id); } break;
     case "taxeOpen": openTaxe(); break;
     case "perOpen": openPeriode(); break;
     case "close": $("#caDlg").close(); break;
