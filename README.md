@@ -25,6 +25,7 @@ Ajouter un onglet : une ligne dans `TABS` (`js/app.js`) et un fichier dans `js/t
 - Base de données : `supabase/schema.sql` (à exécuter une fois dans le SQL Editor de Supabase).
 - Notifications ménage : `supabase/push.sql` (table des appareils abonnés + déclencheur) et la fonction `supabase/functions/notify-menage` (clés push_key, vapid_public et vapid_private rangées dans le coffre Supabase, voir le bas de push.sql).
   Le premier compte créé devient « Gestion » ; les suivants attendent d'être validés dans « Équipe & réglages ».
+- Formulaire client du gîte et contrats : `supabase/fiche-client.sql` (deux fonctions appelables sans compte par la page publique `formulaire.html?t=<jeton>`, qui ne donnent accès qu'à la réservation du jeton). Aperçu sans rien enregistrer : `formulaire.html?t=apercu`.
 
 ## Essayer en local
 
