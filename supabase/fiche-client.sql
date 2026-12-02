@@ -1,7 +1,7 @@
 -- Formulaire client du gîte (fiche client par réservation) : à appliquer une fois sur la base existante.
 -- Le client n'a pas de compte : il ouvre un lien personnel (jeton secret) et ne peut que
 --   1) lire les dates de SA réservation et ses réponses déjà envoyées,
---   2) envoyer / corriger ses réponses, jusqu'au jour de son arrivée.
+--   2) envoyer ses réponses, une seule fois, jusqu'au jour de son arrivée.
 -- Il n'a aucun accès direct à la table records : tout passe par ces deux fonctions.
 -- Les fiches sont rangées dans records, collection « fiches_client », id « fc-<N° eviivo> ».
 
@@ -27,6 +27,7 @@ begin
     join public.records s on s.col = 'sejours' and s.id = f.data->>'sejour'
    where f.col = 'fiches_client' and f.data->>'token' = t
      and (s.data->>'arr') >= to_char(current_date, 'YYYY-MM-DD')
+     and f.data->'reponses' is null   -- une seule réponse : en cas d'erreur, le client nous écrit
    limit 1;
   if fid is null then return false; end if;
   update public.records

@@ -6,7 +6,7 @@ import { $, esc, dateShort, toast } from "../util.js";
 import { settings } from "../settings.js";
 import { calc, r2, parseNum } from "../ca/calc.js";
 import { COL_SEJ, params } from "../ca/data.js";
-import { LANGS, PEIGNOIRS, CHAUSSONS, BEBE, ANIMAUX_TYPES, ANIMAUX_MAT, PETITDEJ, mailFormulaire } from "./questions.js";
+import { LANGS, PEIGNOIRS, CHAUSSONS, BEBE, ANIMAUX_TYPES, ANIMAUX_MAT, PETITDEJ, mailFormulaire, nomDeFamille, salutation } from "./questions.js";
 import { contratPDF, nomFichierContrat, prixContrat, personnesTxt, m2 } from "./pdf.js";
 
 export const COL_FC = "fiches_client";
@@ -67,7 +67,7 @@ async function copieMail(M) {
 export function ouvrirFiche(c, id) {
   ctx = c; sejId = id; logoURI();
   dlg = $("#fcDlg");
-  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "fcDlg"; dlg.style.maxWidth = "min(860px,calc(100vw - 24px))"; document.body.appendChild(dlg); dlg.addEventListener("click", onClick); dlg.addEventListener("input", onInput); }
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "fcDlg"; dlg.style.maxWidth = "min(860px,calc(100vw - 24px))"; document.body.appendChild(dlg); dlg.addEventListener("click", onClick); dlg.addEventListener("input", onInput); dlg.addEventListener("change", onChange); }
   dessiner();
   if (!dlg.open) dlg.showModal();
 }
@@ -83,7 +83,7 @@ function reponsesHTML(s, rep) {
   const L = [];
   const kv = (k, v) => v ? L.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`) : null;
   const ag = n => { const a = age(n, s.arr); return n ? `${dateShort(n)}${a != null ? ` <span class="muted">(${a} ans)</span>` : ""}` : ""; };
-  kv("Signataire", `<b>${esc(rep.nom)}</b> · né(e) le ${ag(rep.naissance)}`);
+  kv("Signataire", `<b>${esc({ f: "Madame ", m: "Monsieur " }[rep.civ] || "")}${esc(rep.nom)}</b> · né(e) le ${ag(rep.naissance)}`);
   kv("Adresse", esc(rep.adresse).replace(/\n/g, "<br>"));
   kv("Contact", `${esc(rep.tel)} · <a href="mailto:${esc(rep.email)}">${esc(rep.email)}</a>`);
   kv("Personnes", `${esc(rep.nb)} au total${(rep.hotes || []).length ? "<br>" + rep.hotes.map((h, i) => `${i + 2}. ${esc(h?.nom)} · ${ag(h?.naissance)}`).join("<br>") : ""}`);
@@ -104,7 +104,7 @@ function dessiner() {
   const pr = prixContrat(d.ttc, d.tva), v = x => esc(x ?? "");
   const etat = rep ? `<span class="pill ok">reçu le ${dateShort(f.recuLe?.slice(0, 10))} à ${esc(f.recuLe?.slice(11, 16))}</span>`
     : f.envoyeLe ? `<span class="pill wait">envoyé le ${dateShort(f.envoyeLe)}, pas encore rempli</span>` : `<span class="pill off">pas encore envoyé</span>`;
-  const auto = d._auto;
+  const auto = d._auto, sal = salutDe(s, f);
   dlg.innerHTML = `<div class="dh"><h2>Fiche client · ${esc(s.client)} <span class="muted small" style="font-weight:500">${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
   <div class="db form" style="max-height:76vh">
     <h3>Formulaire client ${etat}</h3>
@@ -115,8 +115,14 @@ function dessiner() {
       <button class="btn line" type="button" data-a="voir">Ouvrir le formulaire</button>
       <button class="linkbtn" type="button" data-a="apercuMail">Voir le mail</button>
     </div>
+    <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span class="muted small">Salutation du mail</span>
+      <select data-s="civ" aria-label="Civilité" style="width:auto;flex:0 0 auto"><option value="" ${!sal.civ ? "selected" : ""}>Madame, Monsieur (neutre)</option><option value="f" ${sal.civ === "f" ? "selected" : ""}>Madame</option><option value="m" ${sal.civ === "m" ? "selected" : ""}>Monsieur</option></select>
+      <input type="text" data-s="nomSalut" value="${v(sal.nom)}" maxlength="60" aria-label="Nom de famille" placeholder="Nom de famille" style="width:200px;flex:0 0 auto">
+      <span class="muted small">→ « ${esc(salutation(lang, sal.civ, sal.nom))} »</span>
+    </div>
     <div id="fcMail" hidden style="padding:12px;background:#f4eeea;border-radius:10px;color:#222"></div>
-    <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme (avec un bouton vers le formulaire) et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Il peut corriger ses réponses avec le même lien jusqu'à son arrivée. Ses réponses arrivent ici toutes seules.</p>
+    <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme (avec un bouton vers le formulaire) et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Ses réponses arrivent ici toutes seules. Il ne peut répondre qu'une fois : en cas d'erreur, il est invité à nous écrire à contact@la-grange.alsace.</p>
     ${rep ? `<h3 style="margin-top:8px">Réponses du client</h3><div class="card" style="padding:14px 16px">${reponsesHTML(s, rep)}</div>` : ""}
     <h3 style="margin-top:8px">Contrat de location ${f.contratLe ? `<span class="pill ok">prêt, PDF créé le ${dateShort(f.contratLe)}</span> <button class="linkbtn" type="button" data-a="nonpret" style="font-size:13px;text-transform:none;letter-spacing:0">Remettre en « non prêt »</button>` : ""}</h3>
     <p class="muted small" style="margin:0">Rempli à partir des réponses du client et de la réservation. Corrigez une case si besoin : la correction est gardée sur la fiche.</p>
@@ -174,6 +180,15 @@ async function assurerJeton() {
   if (f?.token) return f;
   return enregistrer({ token: jeton(), lang: f?.lang || "fr" });
 }
+/* civilité et nom de la salutation : choix fait sur la fiche, sinon la réponse du client, sinon deviné du nom */
+function salutDe(s, f = {}) {
+  const rep = f.reponses || {};
+  return { civ: f.civ ?? rep.civ ?? "", nom: f.nomSalut ?? nomDeFamille(rep.nom || s.client) };
+}
+async function onChange(e) {
+  const k = e.target.dataset.s; if (!k) return;
+  await enregistrer({ [k]: e.target.value.trim() }); dessiner();
+}
 function onInput(e) {
   if (!e.target.dataset.c) return;
   const s = ctx.store.get(COL_SEJ, sejId), f = ficheDe(ctx.store, sejId) || {};
@@ -195,7 +210,7 @@ async function onClick(e) {
       case "voir": { const f = await assurerJeton(); window.open(lienFormulaire(f.token, f.lang), "_blank", "noopener"); dessiner(); break; }
       case "mail": {
         const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {};
-        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
+        const M = mailFormulaire(l, { ...salutDe(s, f), arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
         const g = settings().dayspa.gmail, enc = encodeURIComponent;
         const ok = await copieMail(M);
         window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(rep.email || "")}&su=${enc(M.su)}${ok ? "" : "&body=" + enc(M.txt)}`, "_blank", "noopener");
@@ -207,7 +222,7 @@ async function onClick(e) {
       case "apercuMail": {
         const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {}, box = $("#fcMail");
         if (!box.hidden) { box.hidden = true; break; }
-        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
+        const M = mailFormulaire(l, { ...salutDe(s, f), arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
         box.innerHTML = `<div class="muted small" style="margin-bottom:8px"><b>Objet :</b> ${esc(M.su)}</div>${M.html}`; box.hidden = false; break;
       }
       case "save": await enregistrer(); toast("Fiche client enregistrée"); dessiner(); break;
