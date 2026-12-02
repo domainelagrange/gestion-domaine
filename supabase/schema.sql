@@ -5,7 +5,7 @@ create table if not exists public.members (
   user_id uuid primary key references auth.users on delete cascade,
   email text,
   name text,
-  role text not null default 'attente' check (role in ('attente', 'gestion', 'intervenant')),
+  role text not null default 'attente' check (role in ('attente', 'gestion', 'intervenant', 'comptable')),
   created_at timestamptz not null default now()
 );
 
@@ -76,6 +76,11 @@ drop policy if exists "records_interv_update_demandes" on public.records;
 create policy "records_interv_update_demandes" on public.records for update to authenticated
   using (public.my_role() = 'intervenant' and col = 'menage_demandes')
   with check (public.my_role() = 'intervenant' and col = 'menage_demandes');
+
+-- Comptable : onglet Chiffre d'affaires en lecture seule (aucune politique d'écriture = aucune modification possible)
+drop policy if exists "records_comptable_select" on public.records;
+create policy "records_comptable_select" on public.records for select to authenticated
+  using (public.my_role() = 'comptable' and col in ('sejours', 'ca_paiements', 'ca_params', 'ca_caisse', 'bons', 'dayspa'));
 
 -- Temps réel
 do $$ begin

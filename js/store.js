@@ -23,12 +23,15 @@ export const store = {
   mode: "local", user: null, role: null, members: [], ready: false,
 
   get shared() { return this.mode === "supabase"; },
+  /* Comptable : consultation seulement (la base refuse aussi toute écriture) */
+  get readOnly() { return this.role === "comptable"; },
   onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
   list(col) { return [...(cache.get(col)?.values() || [])].map(r => ({ id: r.id, owner: r.owner, ...r.data })); },
   get(col, id) { const r = cache.get(col)?.get(id); return r ? { id: r.id, owner: r.owner, ...r.data } : null; },
 
   async put(col, id, data) {
+    if (this.readOnly) throw new Error("accès en lecture seule");
     id = id || uid();
     const clean = { ...data }; delete clean.id; delete clean.owner;
     const prev = cache.get(col)?.get(id);
@@ -46,6 +49,7 @@ export const store = {
   },
   /* Enregistrement groupé (imports) : items = [{ id, data }] */
   async putMany(col, items) {
+    if (this.readOnly) throw new Error("accès en lecture seule");
     if (!items.length) return 0;
     items.forEach(it => { const prev = cache.get(col)?.get(it.id); setLocal(col, it.id, it.data, prev?.owner ?? this.user?.id ?? null); });
     emit(col);
@@ -59,6 +63,7 @@ export const store = {
   },
   async patch(col, id, fields) { const cur = this.get(col, id) || {}; return this.put(col, id, { ...cur, ...fields }); },
   async del(col, id) {
+    if (this.readOnly) throw new Error("accès en lecture seule");
     const prev = cache.get(col)?.get(id);
     cache.get(col)?.delete(id); emit(col);
     if (sb) {
@@ -77,6 +82,7 @@ export const store = {
     return { app: "Domaine La Grange", version: 1, exportedAt: new Date().toISOString(), records: out };
   },
   async restore(json) {
+    if (this.readOnly) throw new Error("accès en lecture seule");
     const recs = (json && json.records) || [];
     if (sb) {
       for (let i = 0; i < recs.length; i += 200) {

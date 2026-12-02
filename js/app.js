@@ -9,7 +9,7 @@ const TABS = [
   { id: "menage", label: "Ménage", roles: ["gestion", "intervenant"], icon: I('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>'), load: () => import("./tabs/menage.js") },
   { id: "bons", label: "Bons cadeaux", roles: ["gestion"], icon: I('<rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6 .9 6-1.5S14 4 12 8z"/>'), load: () => import("./tabs/bons.js") },
   { id: "dayspa", label: "Day Spa", roles: ["gestion"], icon: I('<path d="M12 21c-4-2.5-7-6-7-10a7 7 0 0 1 14 0c0 4-3 7.5-7 10z"/><path d="M12 8v6M9 11h6"/>'), load: () => import("./tabs/dayspa.js") },
-  { id: "ca", label: "Chiffre d'affaires", roles: ["gestion"], icon: I('<path d="M3 20h18"/><rect x="5" y="11" width="3" height="7"/><rect x="10.5" y="7" width="3" height="11"/><rect x="16" y="4" width="3" height="14"/>'), load: () => import("./tabs/ca.js") },
+  { id: "ca", label: "Chiffre d'affaires", roles: ["gestion", "comptable"], icon: I('<path d="M3 20h18"/><rect x="5" y="11" width="3" height="7"/><rect x="10.5" y="7" width="3" height="11"/><rect x="16" y="4" width="3" height="14"/>'), load: () => import("./tabs/ca.js") },
   { id: "equipe", label: "Équipe & réglages", roles: ["gestion"], icon: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.8 3 2.6 3.5 5.2"/>'), load: () => import("./tabs/equipe.js") }
 ];
 
@@ -117,7 +117,7 @@ async function boot() {
   });
   window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== current) go(id); });
   store.onChange(cols => { try { currentMod?.update?.(cols); } catch (e) { console.error(e); } });
-  go(location.hash.slice(1) || (store.role === "gestion" ? "accueil" : "menage"));
+  go(location.hash.slice(1) || ({ gestion: "accueil", comptable: "ca" })[store.role] || "menage");
   import("./push.js").then(m => m.push.refresh()).catch(() => { });
 }
 boot();

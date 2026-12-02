@@ -15,6 +15,16 @@ const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10
 const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
 const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
 let ctx, root, st, P;
+/* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
+const RO = () => ctx.store.readOnly;
+const vues = () => RO() ? VUES.filter(([k]) => k !== "import") : VUES;
+const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj"]);
+function lectureSeule(el) {
+  if (!RO() || !el) return;
+  el.querySelectorAll('[data-act="ct"], [data-mixte], [data-tx], [data-ouv], [data-obj], #rgTva, #rgTvaSpa, #rgPrev').forEach(i => i.disabled = true);
+  el.querySelectorAll('[data-act="mvNew"], [data-act="ccDebut"], [data-act="saveParams"], [data-act="saveObj"]').forEach(b => b.remove());
+  el.querySelectorAll('[data-act="mvEdit"]').forEach(r => { r.classList.remove("click"); delete r.dataset.act; });
+}
 
 export default {
   mount(el, c) {
@@ -24,7 +34,7 @@ export default {
     el.innerHTML = `
       <div class="page-head"><div><h1>Chiffre d'affaires</h1><p class="sub">Hébergements (exports eviivo), Day Spa et bons cadeaux de l'appli.</p></div>
         <div class="mnav" id="caNav"><button class="iconbtn" data-act="y" data-d="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-act="y" data-d="1" aria-label="Année suivante">›</button></div></div>
-      <div class="subtabs" id="caTabs">${VUES.map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
+      <div class="subtabs" id="caTabs">${vues().map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
       <div id="caV" style="margin-top:18px"></div>
       <dialog id="caDlg"></dialog><dialog id="caTx"></dialog><dialog id="caPer"></dialog>`;
     el.addEventListener("click", onClick);
@@ -48,7 +58,9 @@ function draw() {
   $("#caY").textContent = st.year;
   $("#caNav").hidden = !["tdb", "remp", "caisse"].includes(st.vue);
   root.querySelectorAll("#caTabs button").forEach(b => b.setAttribute("aria-current", b.dataset.k === st.vue ? "page" : "false"));
+  if (!vues().some(([k]) => k === st.vue)) st.vue = "tdb";
   ({ tdb: drawTdb, resas: drawResas, remp: drawRemp, contrats: drawContrats, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
+  lectureSeule($("#caV"));
 }
 const sejours = () => ctx.store.list(COL_SEJ);
 const entNom = id => P.ents.find(e => e.id === id)?.nom || id;
@@ -167,7 +179,7 @@ function drawResas() {
         </tr>`).join("")}
       </tbody><tfoot><tr><td colspan="2">${L.length} réservation${L.length > 1 ? "s" : ""}</td><td class="r num">${T.nu}</td><td colspan="${insp ? 3 : 2}"></td><td class="r num">${eur(T.m)}</td><td class="r num">${eur(T.fs)}</td><td class="r num">${eur(T.fc)}</td><td class="r num">${eur(T.t)}</td><td class="r num">${eur(T.v)}</td><td class="r num">${eur(T.n)}</td><td></td></tr></tfoot></table></div>`
       : `<div class="card empty">${all.some(s => s.ent === st.ent) ? "Aucune réservation ne correspond." : `Aucune réservation pour ${esc(entNom(st.ent))} pour l'instant. Elles apparaîtront après un import eviivo.`}</div>`}
-    <p class="muted small">Cliquez sur une réservation pour corriger les frais de carte, le montant, le nombre de personnes, le mois comptable…</p>`;
+    <p class="muted small">${RO() ? "Cliquez sur une réservation pour voir son détail." : "Cliquez sur une réservation pour corriger les frais de carte, le montant, le nombre de personnes, le mois comptable…"}</p>`;
 }
 
 /* Rapport taxe de séjour : adultes et enfants présents nuit par nuit, sur une période */
@@ -291,6 +303,11 @@ function openFiche(id) {
     </div>
     <div class="df">${s.m && !s.fx ? `<button class="btn ghost" type="button" data-act="resetM" style="margin-right:auto">Revenir aux valeurs de l'export</button>` : ""}<button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
   </form>`;
+  if (RO()) {
+    d.querySelectorAll("#fSej input").forEach(i => i.disabled = true);
+    d.querySelectorAll('#fSej [type="submit"], #fSej [data-act="resetM"]').forEach(b => b.remove());
+    d.querySelector('#fSej .df [data-act="close"]').textContent = "Fermer";
+  }
   $("#fSej").addEventListener("submit", e => { e.preventDefault(); saveFiche(); });
   $("#fSej").addEventListener("input", () => recalcFiche());
   recalcFiche();
@@ -320,6 +337,7 @@ function recalcFiche() {
     <span class="muted small" style="flex-basis:100%">${c.type === "Séjour" ? `Compté en ${MOIS[+c.mois.slice(5, 7) - 1].toLowerCase()} ${c.mois.slice(0, 4)}` : c.type === "Pénalité" ? `Pénalité d'annulation ${c.mois.slice(0, 4)}` : c.type === "Correction" ? `Correction déduite de ${MOIS[+c.mois.slice(5, 7) - 1].toLowerCase()} ${c.mois.slice(0, 4)}` : "Annulée : non comptée"}${c.type === "Séjour" && !s.m?.taxe ? ` · taxe de séjour ${eur(tauxTaxe(P, +s.arr.slice(0, 4), s.ent))} par adulte et par nuit` : ""}</span></div>`;
 }
 async function saveFiche() {
+  if (RO()) return;
   const s = ctx.store.get(COL_SEJ, st.editing); if (!s) return;
   const m = lireFiche(s), ct = { ...(s.ct || {}) };
   ["form", "envoye", "signe", "merci"].forEach(k => { const cb = $("#ct_" + k); if (cb) { if (cb.checked) ct[k] = true; else delete ct[k]; } });
@@ -699,6 +717,7 @@ async function onClick(e) {
   const b = e.target.closest("[data-act]"); if (!b || !root.contains(b)) return;
   const a = b.dataset.act;
   if (a === "ct") return; // géré par onChange
+  if (RO() && ECRITURE.has(a)) return;
   switch (a) {
     case "vue": st.vue = b.dataset.k; draw(); break;
     case "y": st.year += +b.dataset.d; draw(); break;
@@ -741,6 +760,7 @@ async function onChange(e) {
   const t = e.target;
   if (t.id === "dzFile") { lireFichiers([...t.files]); t.value = ""; return; }
   if (t.id === "resYear") { st.resYear = t.value; draw(); return; }
+  if (RO() && (t.dataset.mixte != null || t.dataset.etab != null || t.dataset.act === "ct")) return;
   if (t.dataset.mixte != null) { const v = parseNum(t.value); const mixtes = { ...(cfgCaisse().mixtes || {}) }; if (v) mixtes[t.dataset.mixte] = r2(v); else delete mixtes[t.dataset.mixte]; await saveCfgCaisse({ mixtes }); return; }
   const fk = { fDu: "du", fAu: "au", fCanal: "canal", fCh: "ch" }[t.id];
   if (fk) { st.f = { ...st.f, [fk]: t.value }; draw(); return; }
