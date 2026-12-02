@@ -4,7 +4,7 @@ import { settings } from "../settings.js";
 
 const C = "bons";
 const PAIEMENTS = ["CB", "Espèces", "Chèque", "Virement", "Chèque ANCV", "Boutique en ligne", "Offert"];
-let ctx, root, st;
+let ctx, root, st, LOGO_URI = new URL("img/logo-domaine.jpg", location.href).href;
 
 const used = b => (b.utilisations || []).reduce((s, u) => s + (Number(u.montant) || 0), 0);
 const remaining = b => b.type === "montant" ? Math.max(0, (Number(b.montant) || 0) - used(b)) : null;
@@ -15,6 +15,8 @@ function status(b) {
   if (used(b) > 0) return ["actif", "Entamé", "wait"];
   return ["actif", "Actif", "ok"];
 }
+/* Format du bon : « print » = A4 paysage recto-verso à plier (modèle d'origine), « mail » = une page A4 portrait lisible à l'écran */
+const fmtOf = b => b?.format === "mail" ? "mail" : "print";
 const valeur = b => b.type === "montant" ? eur(b.montant) : (b.prestation || "Prestation");
 
 /* Les 4 formules Day Spa : textes repris du modèle Canva « Version A4 Bon Cadeau dernière version » */
@@ -56,6 +58,8 @@ function newCode() {
 export default {
   mount(el, c) {
     ctx = c; root = el; st = { q: "", filtre: "actif", editing: null };
+    // logo intégré au mail copié (Gmail ne peut pas lire une image locale)
+    fetch("img/logo-domaine.jpg").then(r => r.blob()).then(bl => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); })).then(u => { LOGO_URI = u; }).catch(() => { });
     el.innerHTML = `
       <div class="page-head"><div><h1>Bons cadeaux</h1><p class="sub">Chaque bon a un code unique. Retrouvez-le, imprimez-le, déduisez ce qui a été consommé.</p></div>
         <div class="actions"><button class="btn line" data-act="export">Exporter (tableur)</button><button class="btn" data-act="new">Nouveau bon cadeau</button></div></div>
@@ -110,6 +114,9 @@ function openForm(id) {
     <div class="db form">
       <div class="seg" role="group" aria-label="Type de bon"><button type="button" data-act="type" data-k="montant" aria-pressed="${(b?.type || "montant") === "montant"}">Montant</button><button type="button" data-act="type" data-k="prestation" aria-pressed="${b?.type === "prestation"}">Prestation</button></div>
       <input type="hidden" id="fType" value="${b?.type || "montant"}">
+      <div class="f"><span>Le bon est</span>
+        <div class="seg" role="group" aria-label="Format du bon" style="flex-wrap:wrap"><button type="button" data-act="fmt" data-k="print" aria-pressed="${fmtOf(b) === "print"}">À imprimer (carte A4 à plier)</button><button type="button" data-act="fmt" data-k="mail" aria-pressed="${fmtOf(b) === "mail"}">À envoyer par mail (une page, sans pliage)</button></div>
+        <input type="hidden" id="fFormat" value="${fmtOf(b)}"></div>
       <div class="grid2">
         <label class="f" id="wMontant">Montant du bon (€)<input type="text" inputmode="decimal" id="fMontant" value="${esc(b?.montant ?? "")}"></label>
         <label class="f" id="wCat" hidden>Formule<select id="fFormule">${Object.entries(FORMULES).map(([k, f]) => `<option value="${k}" ${k === fSel ? "selected" : ""}>${f.nom}</option>`).join("")}<option value="autre" ${fSel === "autre" ? "selected" : ""}>Autre prestation (saisie libre)</option></select></label>
@@ -175,7 +182,7 @@ async function saveForm(ev) {
     formule, personnes, tarif: F ? tarif(formule, personnes) : null,
     prix: prix ?? (type === "montant" ? montant : null), pour: $("#fPour").value.trim(), de: $("#fDe").value.trim(), message: $("#fMsg").value.trim(),
     achatLe: $("#fAchat").value, validJusquau: $("#fValid").value, paiement: $("#fPay").value, acheteur: $("#fAch").value.trim(),
-    acheteurContact: $("#fAchC").value.trim(), note: $("#fNote").value.trim() };
+    acheteurContact: $("#fAchC").value.trim(), note: $("#fNote").value.trim(), format: $("#fFormat").value };
   if (!old) Object.assign(body, { code: newCode(), statut: "actif", utilisations: [], createdAt: Date.now() });
   try {
     const id = await ctx.store.put(C, st.editing, body);
@@ -196,6 +203,7 @@ function openView(id, keepOpen) {
         <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(b.paiement || "")}</dd>
         <dt>Prix (compta)</dt><dd>${b.prix != null ? eur(b.prix) : "—"}${b.tarif != null && Number(b.prix) < b.tarif ? ` <span class="muted small">tarif ${eur(b.tarif)}, remise ${eur(b.tarif - b.prix)}</span>` : ""} <span class="muted small">non imprimé</span></dd>
         <dt>Valable jusqu'au</dt><dd>${dateFr(b.validJusquau)}</dd>
+        <dt>Format</dt><dd>${fmtOf(b) === "mail" ? "Par mail (une page, sans pliage)" : "À imprimer (carte A4 à plier)"} · <button class="linkbtn" data-act="print" data-f="${fmtOf(b) === "mail" ? "print" : "mail"}">ouvrir plutôt la version ${fmtOf(b) === "mail" ? "à imprimer" : "mail"}</button></dd>
         <dt>Acheteur</dt><dd>${esc([b.acheteur, b.acheteurContact].filter(Boolean).join(" · ") || "—")}</dd>
         ${b.message ? `<dt>Petit mot</dt><dd>${esc(b.message)}</dd>` : ""}${b.note ? `<dt>Note</dt><dd>${esc(b.note)}</dd>` : ""}
       </dl>
@@ -210,7 +218,7 @@ function openView(id, keepOpen) {
     <div class="df">
       ${b.statut === "annule" ? `<button class="btn danger" data-act="supprimer">Supprimer définitivement</button><button class="btn ghost" data-act="reactiver">Réactiver</button>` : `<button class="btn danger" data-act="annuler">Annuler le bon</button>`}
       <button class="btn ghost" data-act="edit">Modifier</button>
-      <button class="btn" data-act="print">Imprimer ou envoyer</button>
+      <button class="btn" data-act="print">${fmtOf(b) === "mail" ? "Ouvrir le bon et l'envoyer" : "Ouvrir le bon à imprimer"}</button>
     </div>`;
   $("#useForm")?.addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -223,38 +231,106 @@ function openView(id, keepOpen) {
   if (!keepOpen && !d.open) d.showModal();
 }
 
-/* Barre du haut de la page du bon : imprimer, PDF prêt à imprimer, e-mail Gmail pré-rempli (le PDF est à joindre) */
-function barre(b, titre) {
-  const e = encodeURIComponent, g = settings().dayspa.gmail, to = /@/.test(b.acheteurContact || "") ? b.acheteurContact.trim() : "";
-  const fichier = `Bon cadeau Domaine La Grange ${b.code}.pdf`;
+/* ---------- mail au client : même mise en forme que la confirmation Day Spa (copié avec la mise en forme, collé dans Gmail) ---------- */
+const titreBon = b => FORMULES[b.formule] ? titreFormule(b.formule, b.personnes || FORMULES[b.formule].min) : b.type === "montant" ? "Carte cadeau de " + eur(b.montant) : (b.prestation || "Carte cadeau");
+const IMPR = [["Ouvrez le PDF joint et lancez l'impression.", ""], ["Format", "A4, orientation Paysage"], ["Recto verso", "oui, en retournant sur le bord court"], ["Échelle", "100 % (taille réelle), sans marges"], ["Pliez la feuille en deux", "la couverture avec le logo à l'extérieur"]];
+function mailBon(b, fmt) {
+  const titre = titreBon(b), presta = b.type !== "montant", qui = (b.acheteur || "").trim();
   const su = `Votre bon cadeau - ${titre} - Domaine La Grange Ungersheim`;
-  const body = `Bonjour,\n\nVous trouverez en pièce jointe votre bon cadeau « ${titre} » (n° ${b.code}), prêt à être imprimé : format A4 paysage, recto-verso.\n\nIl est valable jusqu'au ${dateFr(b.validJusquau)}. Pour réserver votre moment : 07.83.35.44.66 ou contact@la-grange.alsace.\n\nMerci pour votre confiance et au plaisir de vous accueillir au Domaine La Grange.\n\nRoxane et Amaury`;
-  const url = `https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + e(g) : ""}&to=${e(to)}&su=${e(su)}&body=${e(body)}`;
+  const salut = qui ? `Bonjour ${qui},` : "Bonjour,";
+  const intro = ["Merci pour votre achat et pour votre confiance.", "Vous trouverez en pièce jointe votre bon cadeau, au format PDF."];
+  const kv = [["Bon cadeau", titre], ...(b.pour ? [["Pour", b.pour]] : []), ["Numéro du bon", b.code], ["Valable jusqu'au", dateFr(b.validJusquau)]];
+  const usage = presta ? ["Contactez-nous en indiquant le numéro du bon :", "07.83.35.44.66 ou contact@la-grange.alsace", "Le bon est à présenter le jour de la venue."]
+    : ["La carte s'utilise pour nos séjours, nos formules Day Spa et notre boutique en ligne :", "il suffit d'indiquer son numéro au moment de réserver.", "Pour toute question : 07.83.35.44.66 ou contact@la-grange.alsace"];
+  const impr = fmt === "mail" ? ["Le bon tient sur une seule page : vous pouvez le transférer tel quel par mail à la personne à qui vous l'offrez, ou l'imprimer sur une feuille A4 ordinaire (orientation Portrait), sans pliage."]
+    : null;
+  const fin = "Au plaisir de vous accueillir au Domaine La Grange.", sign = "Roxane et Amaury";
+  /* texte simple (repli) */
+  const T = [salut, "", ...intro, "", ...kv.map(([k, v]) => `${k} : ${v}`), "", presta ? "POUR RÉSERVER" : "COMMENT L'UTILISER", ...usage, "", "POUR L'IMPRIMER"];
+  if (impr) T.push(...impr); else T.push(IMPR[0][0], ...IMPR.slice(1).map(([k, v]) => `- ${k} : ${v}`));
+  T.push("", fin, sign);
+  /* HTML (tableaux et styles en ligne pour Gmail) */
+  const B = "#a16c40", G = "Georgia,'Times New Roman',serif", LINE = "#e8d8c9";
+  const P = (x, st = "") => `<p style="margin:0 0 14px;${st}">${x}</p>`;
+  const H = x => `<p style="margin:30px 0 12px;font-weight:bold;letter-spacing:1px;font-size:17px">${x}</p>`;
+  const HR = `<div style="border-top:1px solid ${LINE};margin:30px auto 0;width:70%;font-size:0;line-height:0">&nbsp;</div>`;
+  const logo = `<img src="${LOGO_URI}" alt="Domaine La Grange Ungersheim" width="280" style="display:block;margin:0 auto;width:280px;max-width:100%;height:auto;border:0">`;
+  let c = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:#faf5f0;border:1px solid ${LINE};border-radius:8px;margin:0 0 4px"><tr><td style="padding:20px 22px;text-align:center">`
+    + P(`<span style="font-size:20px">${esc(titre)}</span>`, "font-weight:bold")
+    + P(kv.slice(1).map(([k, v]) => `<b>${esc(k)} :</b> ${esc(v)}`).join("<br>"), "margin:0") + `</td></tr></table>`;
+  c += H(presta ? "POUR RÉSERVER" : "COMMENT L'UTILISER") + P(usage.map(esc).join("<br>"));
+  c += HR + H("POUR L'IMPRIMER");
+  c += impr ? P(esc(impr[0])) : P(esc(IMPR[0][0])) + `<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 auto 14px;text-align:left">${IMPR.slice(1).map(([k, v], i) => `<tr><td style="padding:4px 10px 4px 0;vertical-align:top;font-weight:bold;color:${B}">${i + 1}.</td><td style="padding:4px 0"><b>${esc(k)}</b> : ${esc(v)}</td></tr>`).join("")}</table>`
+    + P("Astuce : si votre imprimante ne fait pas le recto verso, imprimez la page 1, remettez la feuille dans le bac côté blanc, puis imprimez la page 2.", "font-size:14px;font-style:italic");
+  c += HR + P(esc(fin), "margin-top:24px;font-weight:bold") + P(esc(sign), "margin:0");
+  const html = `<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #ebebed">
+<tr><td style="padding:36px 32px 0;text-align:center;font-family:${G};font-size:32px;line-height:1.25;letter-spacing:1px;color:${B}">Votre bon cadeau</td></tr>
+<tr><td style="padding:18px 32px 0"><div style="border-top:1px solid ${B};font-size:0;line-height:0">&nbsp;</div></td></tr>
+<tr><td style="padding:24px 32px 6px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${P(`<b style="font-size:18px">${esc(salut)}</b>`)}${P("<b>" + intro.map(esc).join("<br>") + "</b>", "margin:0")}</td></tr>
+<tr><td style="padding:22px 32px 22px;text-align:center">${logo}</td></tr>
+<tr><td style="padding:0 32px 30px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${c}</td></tr></table>`;
+  return { su, html, txt: T.join("\n") };
+}
+
+/* Barre du haut de la page du bon : imprimer, PDF, e-mail (mail copié avec sa mise en forme + Gmail ouvert + PDF téléchargé à joindre) */
+function barre(b, fmt) {
+  const e = encodeURIComponent, g = settings().dayspa.gmail, to = /@/.test(b.acheteurContact || "") ? b.acheteurContact.trim() : "";
+  const fichier = `Bon cadeau Domaine La Grange ${b.code}.pdf`, M = mailBon(b, fmt);
+  const url = `https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + e(g) : ""}&to=${e(to)}&su=${e(M.su)}`;
   const J = x => JSON.stringify(x).replace(/</g, "\\u003c");
+  const aide = fmt === "mail"
+    ? `<b>Pour l'envoyer par mail :</b> cliquez sur « Envoyer par e-mail ». Le PDF se télécharge, Gmail s'ouvre et le mail est copié. Dans Gmail, cliquez dans le message et faites <b>Ctrl + V</b>, puis cliquez sur le trombone et joignez <b>${esc(fichier)}</b> (dossier Téléchargements).${to ? "" : " Ajoutez l'adresse du client dans Gmail."}`
+    : `<b>Pour l'imprimer ici :</b> cliquez sur « Imprimer » puis, dans la fenêtre d'impression, choisissez <b>A4</b>, <b>Paysage</b>, <b>Recto verso : retourner sur les bords courts</b>, <b>Marges : aucune</b>, <b>Échelle : 100 %</b>, et cochez <b>Graphiques d'arrière-plan</b> (dans « Plus de paramètres »). Pliez ensuite la feuille en deux, le logo à l'extérieur. Pas de recto verso ? Imprimez la page 1, remettez la feuille dans le bac côté blanc, puis la page 2.<br><b>Pour l'envoyer au client :</b> « Envoyer par e-mail » télécharge le PDF, ouvre Gmail et copie le mail (qui explique au client comment l'imprimer) : Ctrl + V dans le message, puis joignez le PDF avec le trombone.`;
   return `<div class="bar" id="bar"><button onclick="print()">Imprimer</button> <button onclick="pdf()">Télécharger le PDF</button> <button onclick="mail()">Envoyer par e-mail</button>
-    <div id="msg" style="margin-top:8px;color:#555">A4 paysage, recto-verso (bord court), sans marges. « Envoyer par e-mail » ouvre Gmail et télécharge le PDF : il reste à le joindre au message.</div></div>
+    <div class="aide">${aide}</div>
+    <div id="msg" style="margin-top:8px;color:#555;font-weight:600"></div>
+    <details class="apercu"><summary>Voir le mail qui sera copié</summary><div style="margin:10px 0 0;padding:12px;background:#f4eeea;border-radius:10px"><div style="font-size:13px;color:#555;margin-bottom:8px;text-align:left"><b>Objet :</b> ${esc(M.su)}</div>${M.html}</div>
+      <p style="margin:8px 0 0"><a href="${esc(url + "&body=" + e(M.txt))}" target="_blank" rel="noopener">Ouvrir Gmail avec la version texte simple</a> (si le collage ne marche pas)</p></details></div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script>
+  const MAIL = ${J({ html: M.html, txt: M.txt })};
   async function pdf() {
     const m = document.getElementById("msg"); m.textContent = "Création du PDF…";
     try {
       if (!window.jspdf || !window.html2canvas) throw new Error("bibliothèque PDF injoignable");
       await document.fonts.ready;
-      const doc = new jspdf.jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-      const pages = [...document.querySelectorAll(".p")];
+      const pages = [...document.querySelectorAll(".p")], port = pages[0].classList.contains("v");
+      const doc = new jspdf.jsPDF({ orientation: port ? "portrait" : "landscape", unit: "mm", format: "a4", compress: true });
       for (let i = 0; i < pages.length; i++) {
         const c = await html2canvas(pages[i], { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
         if (i) doc.addPage();
-        doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 297, 210);
+        doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, port ? 210 : 297, port ? 297 : 210);
       }
       doc.save(${J(fichier)});
-      m.textContent = "PDF téléchargé : « " + ${J(fichier)} + " »" + ${J(to ? "" : ". Pensez à mettre l'adresse du client dans Gmail.")};
-    } catch (err) { m.textContent = "Le PDF n'a pas pu être créé (" + err.message + "). Utilisez Imprimer puis « Enregistrer au format PDF »."; }
+      m.textContent = "PDF téléchargé : « " + ${J(fichier)} + " » (dossier Téléchargements).";
+      return true;
+    } catch (err) { m.textContent = "Le PDF n'a pas pu être créé (" + err.message + "). Utilisez Imprimer puis « Enregistrer au format PDF »."; return false; }
   }
-  function mail() { window.open(${J(url)}, "_blank"); pdf(); }
+  async function copie() {
+    try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([MAIL.html], { type: "text/html" }), "text/plain": new Blob([MAIL.txt], { type: "text/plain" }) })]); return true; } catch (e) { }
+    const d = document.createElement("div"); d.contentEditable = "true"; d.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff;color:#000"; d.innerHTML = MAIL.html;
+    document.body.appendChild(d); const r = document.createRange(); r.selectNodeContents(d); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { } s.removeAllRanges(); d.remove(); return ok;
+  }
+  async function mail() {
+    const ok = await copie();
+    window.open(${J(url)}, "_blank");
+    const p = await pdf();
+    document.getElementById("msg").textContent = (ok ? "Mail copié : dans Gmail, cliquez dans le message et faites Ctrl + V." : "Copie impossible : utilisez « Voir le mail » puis la version texte simple.")
+      + (p ? " Puis joignez le PDF « " + ${J(fichier)} + " » avec le trombone." : "");
+  }
   </script>`;
 }
+const BAR_CSS = acc => `.bar{max-width:900px;margin:0 auto;text-align:center;padding:14px 12px;font-size:14px;line-height:1.55}.bar button{font:inherit;font-weight:600;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer;margin:0 3px 4px}
+  .aide{margin-top:8px;color:#333;text-align:left;background:#fff;border:1px solid #e3d6cb;border-radius:10px;padding:10px 14px}.apercu{margin-top:8px;text-align:left}.apercu summary{cursor:pointer;color:${acc};font-weight:600}
+  @media print{body{background:#fff}.p{margin:0}.bar{display:none}}`;
+const LOGO_SVG = (sz, sw, acc) => `<svg width="${sz}" height="${sz}" viewBox="0 0 60 60"><g fill="none" stroke="${acc}" stroke-width="${sw}"><rect x="2" y="2" width="56" height="56"/><line x1="30" y1="2" x2="30" y2="58"/><line x1="2" y1="34" x2="58" y2="34"/><line x1="30" y1="2" x2="7" y2="58"/><line x1="30" y1="2" x2="53" y2="58"/></g></svg>`;
+/* en-tête et titre des versions « mail » (une page A4 portrait) */
+const enteteMail = (acc, titre) => `<div style="display:flex;align-items:center;gap:16px">${LOGO_SVG(56, 2.2, acc)}<div style="text-align:left"><div style="font-size:23px;letter-spacing:2px;font-weight:500;color:#1f1f1f">DOMAINE LA GRANGE</div><div style="font-size:12px;letter-spacing:8px;color:#555;margin-top:4px">UNGERSHEIM</div></div></div>
+  <div style="display:flex;align-items:center;gap:18px;width:100%;margin:24px 0 20px"><span style="flex:1;height:2px;background:${acc}"></span><span style="font-size:30px;letter-spacing:4px;color:${acc}">${titre}</span><span style="flex:1;height:2px;background:${acc}"></span></div>`;
+const piedMail = `<div style="font-size:12.5px;line-height:1.6;color:#555;margin-top:14px;white-space:nowrap">11, rue de Raedersheim 68190 Ungersheim · 07.83.35.44.66 · contact@la-grange.alsace</div>`;
+
 /* La page du bon s'ouvre dans un nouvel onglet (page autonome, comme un vrai fichier) */
 function ouvrir(html) {
   const u = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -264,7 +340,7 @@ function ouvrir(html) {
 }
 
 /* ---------- impression d'un bon formule : modèle Canva (A4 paysage, couverture + intérieur) ---------- */
-function printFormule(b) {
+function printFormule(b, fmt) {
   const acc = "#95694B", F = FORMULES[b.formule], n = b.personnes || F.min, V = dureeTxt();
   const abs = u => new URL(u, location.href).href;
   const logo = `<svg width="150" height="150" viewBox="0 0 60 60"><g fill="none" stroke="${acc}" stroke-width="2.2"><rect x="2" y="2" width="56" height="56"/><line x1="30" y1="2" x2="30" y2="58"/><line x1="2" y1="34" x2="58" y2="34"/><line x1="30" y1="2" x2="7" y2="58"/><line x1="30" y1="2" x2="53" y2="58"/></g></svg>`;
@@ -280,14 +356,31 @@ function printFormule(b) {
   const boxes = F.inclus.map(t => `<div class="box">${t}</div>`).join("");
   ouvrir(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon cadeau ${esc(b.code)} - ${esc(titreFormule(b.formule, n))}</title>
   <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>@page{size:A4 landscape;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Quicksand,sans-serif;color:#1f1f1f;background:#eee;letter-spacing:.4px}
+  <style>@page{size:A4 ${fmt === "mail" ? "portrait" : "landscape"};margin:0}*{box-sizing:border-box}body{margin:0;font-family:Quicksand,sans-serif;color:#1f1f1f;background:#eee;letter-spacing:.4px}
   .p{width:297mm;height:210mm;position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;page-break-after:always;display:grid;grid-template-columns:1fr 1fr}
+  .p.v{width:210mm;height:297mm;display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 54px 30px}
   .p:last-child{page-break-after:auto}.half{position:relative;display:flex;flex-direction:column}
   .fold{position:absolute;left:50%;width:1px;height:16px;background:#c9c9c9}
   .box{background:${acc};color:#fff;text-align:center;font-size:15.5px;line-height:1.5;padding:15px 18px;min-height:64px;display:flex;align-items:center;justify-content:center}
-  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer;margin:0 3px}
-  @media print{body{background:#fff}.p{margin:0}.bar{display:none}}</style></head><body>
-${barre(b, titreFormule(b.formule, n))}
+  ${BAR_CSS(acc)}</style></head><body>
+${barre(b, fmt)}
+  ${fmt === "mail" ? `<div class="p v">
+    ${enteteMail(acc, "BON CADEAU")}
+    <div style="width:100%;height:250px;flex:none;background:#ddd url('${abs(F.photo)}') center/cover no-repeat"></div>
+    <div style="width:100%;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:18px;text-align:left">
+      <div style="border-left:2px solid #1f1f1f;padding-left:12px;font-size:27px;font-weight:700;line-height:1.15">Formule ${F.nom}<br>${pers(n)}</div>
+      <div style="text-align:right;font-size:13px;color:#555;line-height:1.4">Espace Détente<br><span style="font-size:19px;color:${acc};font-weight:600">${F.lieu}</span></div>
+    </div>
+    <div style="font-size:28px;color:${acc};margin-top:20px">Félicitations${b.pour ? " " + esc(b.pour) : ""} !</div>
+    <div style="font-size:16px;line-height:1.55;margin-top:8px">${offre}</div>
+    ${b.message ? `<div style="font-size:16px;line-height:1.55;white-space:pre-line;font-style:italic;margin-top:6px">${esc(b.message)}</div>` : ""}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-top:16px">${F.inclus.map(t => `<div class="box" style="font-size:14px;padding:10px 12px;min-height:54px">${t}</div>`).join("")}</div>
+    <div style="border:2px solid ${acc};border-radius:10px;padding:10px 22px;margin-top:16px;font-size:18px;color:#1f1f1f">Bon N° <b style="letter-spacing:2px">${esc(b.code)}</b> · valable jusqu'au <b>${b.validJusquau ? new Date(b.validJusquau + "T12:00").toLocaleDateString("fr-FR") : ""}</b></div>
+    <div style="font-size:15px;line-height:1.5;margin-top:10px">Réservez votre moment au 07.83.35.44.66 ou contact@la-grange.alsace</div>
+    <div style="flex:1"></div>
+    <div style="font-size:10.5px;line-height:1.5;color:#2b2b2b">${F.cond(n).replace("{V}", V)}</div>
+    ${piedMail}
+  </div>` : `
   <div class="p"><div class="fold" style="top:0"></div><div class="fold" style="bottom:0"></div>
     <div class="half" style="align-items:center;justify-content:center;padding:40px 24px">
       ${logo}
@@ -324,25 +417,41 @@ ${barre(b, titreFormule(b.formule, n))}
       <div style="flex:1"></div>
       <div style="font-size:11.5px;line-height:1.6;color:#2b2b2b;padding:0 6px">${F.cond(n).replace("{V}", V)}</div>
     </div>
-  </div></body></html>`);
+  </div>`}</body></html>`);
   
 }
 
 /* ---------- impression : modèle « Carte cadeau Domaine La Grange » (A4 paysage, recto + intérieur) ---------- */
-function printCard(b) {
+function printCard(b, fmt) {
   const acc = "#95694B";
   const logo = (sz, sw) => `<svg width="${sz}" height="${sz}" viewBox="0 0 60 60"><g fill="none" stroke="${acc}" stroke-width="${sw}"><rect x="2" y="2" width="56" height="56"/><line x1="30" y1="2" x2="30" y2="58"/><line x1="2" y1="34" x2="58" y2="34"/><line x1="30" y1="2" x2="7" y2="58"/><line x1="30" y1="2" x2="53" y2="58"/></g></svg>`;
   const lines = "background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 49px,#e3d6cb 49px,#e3d6cb 50px)";
   const val = b.type === "montant" ? eur(b.montant) : esc(b.prestation);
   ouvrir(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Carte cadeau ${esc(b.code)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600&display=swap" rel="stylesheet">
-  <style>@page{size:A4 landscape;margin:0}body{margin:0;font-family:Quicksand,sans-serif;color:#2b2b2b;background:#eee}
+  <style>@page{size:A4 ${fmt === "mail" ? "portrait" : "landscape"};margin:0}*{box-sizing:border-box}body{margin:0;font-family:Quicksand,sans-serif;color:#2b2b2b;background:#eee}
   .p{width:297mm;height:210mm;position:relative;overflow:hidden;background:#fff;margin:0 auto 10px;page-break-after:always}
-  .in{position:absolute;inset:0;transform-origin:0 0;transform:scale(calc(297 / 297))}
+  .p.v{width:210mm;height:297mm;display:flex;flex-direction:column;align-items:center;text-align:center;padding:44px 60px 30px}
   .a{position:absolute}.fold{position:absolute;left:50%;width:1px;height:18px;background:#b9b9b9}
-  @media print{body{background:#fff}.p{margin:0}.bar{display:none}}
-  .bar{text-align:center;padding:12px;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:${acc};color:#fff;cursor:pointer;margin:0 3px}</style></head><body>
-${barre(b, b.type === "montant" ? "Carte cadeau " + eur(b.montant) : (b.prestation || "Carte cadeau"))}
+  ${BAR_CSS(acc)}</style></head><body>
+${barre(b, fmt)}
+  ${fmt === "mail" ? `<div class="p v">
+    ${enteteMail(acc, "CARTE CADEAU")}
+    <div style="width:100%;height:${b.message && b.message.length > 160 ? 200 : 260}px;flex:none;background:#ddd url('${new URL("img/photo-privilege.jpg", location.href).href}') center/cover no-repeat"></div>
+    <div style="font-size:16px;color:${acc};font-weight:500;margin-top:18px">Un moment rien que pour vous</div>
+    <div style="font-size:${b.type === "montant" ? 56 : 30}px;font-weight:600;color:#1f1f1f;line-height:1.2;margin:10px 0 0">${val}</div>
+    <div style="width:64px;height:3px;background:${acc};margin:10px 0 20px"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;width:100%;text-align:left">
+      <div><div style="font-size:13px;letter-spacing:3px;color:${acc};font-weight:600">POUR</div><div style="font-size:26px;font-weight:500;padding-bottom:6px;border-bottom:1.5px solid #d9c9bc;min-height:40px">${esc(b.pour || "")}</div></div>
+      <div><div style="font-size:13px;letter-spacing:3px;color:${acc};font-weight:600">DE LA PART DE</div><div style="font-size:22px;font-weight:500;padding-bottom:6px;border-bottom:1.5px solid #d9c9bc;min-height:40px">${esc(b.de || "")}</div></div>
+    </div>
+    ${b.message ? `<div style="width:100%;text-align:left;margin-top:24px"><div style="font-size:13px;letter-spacing:3px;color:${acc};font-weight:600;margin-bottom:8px">UN PETIT MOT</div><div style="border:1.5px solid #d9c9bc;border-radius:10px;padding:12px 20px;font-size:18px;line-height:1.6;white-space:pre-line;max-height:230px;overflow:hidden">${esc(b.message)}</div></div>` : ""}
+    <div style="flex:1;min-height:20px"></div>
+    <div style="width:100%"><div style="font-size:16px;color:${acc};font-weight:500;margin-bottom:10px">Votre code de carte cadeau</div><div style="border:2px solid ${acc};border-radius:10px;padding:16px 12px;font-size:30px;font-weight:600;letter-spacing:3px;color:#1f1f1f">${esc(b.code)}</div></div>
+    <div style="font-size:17px;margin-top:16px">Valable jusqu'au <b>${dateFr(b.validJusquau)}</b></div>
+    <div style="font-size:15px;line-height:1.6;color:#444;max-width:560px;margin-top:10px">À utiliser sur notre boutique en ligne, nos séjours et nos formules spa : il suffit d'indiquer ce code au moment de réserver.</div>
+    ${piedMail}
+  </div>` : `
   <div class="p"><svg class="a" style="left:0;top:0" width="100%" height="100%" viewBox="0 0 1123 794" preserveAspectRatio="none">
     <rect x="0" y="170" width="1123" height="14" fill="${acc}"/><rect x="0" y="640" width="1123" height="14" fill="${acc}"/><rect x="984" y="0" width="14" height="794" fill="${acc}"/></svg>
     <svg class="a" style="left:81.5%;top:17.1%" width="150" height="130" viewBox="0 0 150 130"><g fill="none" stroke="${acc}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"><path d="M75 42 C 48 4, 8 8, 18 40 C 26 64, 56 56, 75 42 Z"/><path d="M75 42 C 102 4, 142 8, 132 40 C 124 64, 94 56, 75 42 Z"/><path d="M75 42 L 46 112"/><path d="M75 42 L 108 118"/></g><circle cx="75" cy="42" r="10" fill="${acc}"/></svg>
@@ -370,7 +479,7 @@ ${barre(b, b.type === "montant" ? "Carte cadeau " + eur(b.montant) : (b.prestati
         </div></div>
       <div style="display:flex;flex-direction:column;gap:14px;align-items:center"><div style="font-size:15px;line-height:1.6;color:#444;max-width:400px">À utiliser sur notre boutique en ligne, nos séjours et nos formules spa : il suffit d'indiquer ce code au moment de réserver.</div><div style="font-size:12px;letter-spacing:4px;color:#555">DOMAINE LA GRANGE · UNGERSHEIM</div></div>
     </div>
-  </div></body></html>`);
+  </div>`}</body></html>`);
   
 }
 
@@ -382,11 +491,12 @@ async function onClick(ev) {
       case "new": openForm(); break;
       case "close": $("#bDlg").close(); st.viewing = null; break;
       case "type": $("#fType").value = b.dataset.k; syncType(); break;
+      case "fmt": $("#fFormat").value = b.dataset.k; root.querySelectorAll('#bForm [data-act="fmt"]').forEach(x => x.setAttribute("aria-pressed", x === b)); break;
       case "sort": { const k = b.dataset.k; st.sort = st.sort?.k === k ? { k, dir: -st.sort.dir } : { k, dir: 1 }; draw(); break; }
       case "filtre": st.filtre = b.dataset.k; root.querySelectorAll("#bSeg button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); break;
       case "view": openView(b.dataset.id); break;
       case "edit": openForm(st.viewing); break;
-      case "print": FORMULES[cur.formule] ? printFormule(cur) : printCard(cur); break;
+      case "print": { const f = b.dataset.f || fmtOf(cur); FORMULES[cur.formule] ? printFormule(cur, f) : printCard(cur, f); break; }
       case "annuler": await S.patch(C, cur.id, { statut: "annule" }); toast("Bon annulé. Vous le retrouvez dans « Annulés », d'où vous pouvez le supprimer."); break;
       case "supprimer": if (!confirm(`Supprimer définitivement le bon ${cur.code} ? Il disparaîtra aussi des récaps.`)) break; await S.del(C, cur.id); $("#bDlg").close(); st.viewing = null; toast("Bon supprimé"); break;
       case "purge": {
