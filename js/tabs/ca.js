@@ -436,8 +436,12 @@ function drawCaisse() {
       <div class="kpi"><span class="l">Solde du compte caisse aujourd'hui</span><span class="v num">${eur(soldeAuj)}</span><span class="s">à comparer avec la caisse physique</span></div>
       <div class="kpi"><span class="l">Espèces reçues pour les logements en ${y}</span><span class="v num">${eur(sum(Object.values(T.esp)))}</span><span class="s">à comparer avec le rapport de paiements eviivo</span></div>
       <div class="kpi"><span class="l">Dernier dépôt en banque</span><span class="v num">${dernierDepot ? eur(dernierDepot.montant) : "—"}</span><span class="s">${dernierDepot ? "le " + dateShort(dernierDepot.date) : "aucun saisi"}</span></div>
-      <label class="kpi"><span class="l">Caisse comptée (facultatif)</span><input type="text" inputmode="decimal" id="ccCompte" placeholder="ex. 412,50" style="margin:4px 0"><span class="s" id="ccEcart">l'écart s'affiche ici</span></label>
+      <div class="kpi"><label class="l" for="ccCompte">Caisse comptée (facultatif)</label><input type="text" inputmode="decimal" id="ccCompte" placeholder="ex. 412,50" style="margin:4px 0"><span class="s" id="ccEcart">l'écart s'affiche ici</span><button class="btn ghost sm" data-act="calcToggle" style="align-self:flex-start;margin-top:4px">${st.calc ? "Fermer le calculateur" : "Calculateur de caisse"}</button></div>
     </div>
+    ${st.calc ? `<section class="card calc" style="margin-bottom:18px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Calculateur de caisse</h3><button class="btn ghost sm" data-act="calcZero">Remettre à zéro</button></div>
+      <div class="calc-cols">${[["Billets", BILLETS], ["Pièces", PIECES]].map(([t, V]) => `<div><h4>${t}</h4><table class="t"><tbody>${V.map(v => `<tr><td class="num" style="width:80px">${eur(v)}</td><td style="width:40px" class="muted">×</td><td><input type="number" min="0" step="1" inputmode="numeric" data-cnt="${v}" value="${comptage()[v] || ""}" placeholder="0" style="width:90px;text-align:right"></td><td class="r num" data-sub="${v}">${eur(r2(v * (comptage()[v] || 0)))}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="3">Total ${t.toLowerCase()}</td><td class="r num" data-subt="${t}"></td></tr></tfoot></table></div>`).join("")}</div>
+      <p style="margin:10px 0 0;font-size:18px">Total compté : <b class="num" id="calcTot"></b></p>
+      <p class="muted small" style="margin:4px 0 0">Le total remplit la case « Caisse comptée » et l'écart avec le compte caisse s'affiche. Le comptage reste sur ce poste jusqu'à la remise à zéro.</p></section>` : ""}
     <section class="sec"><h3>Espèces reçues pour les réservations logement</h3>
     <div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">Espèces ${esc(e.nom)}</th>`).join("")}<th class="r">Total espèces logements</th><th class="r">Chèques</th><th class="r">ANCV</th><th class="r">Virements</th></tr></thead><tbody>
     ${rows.map((r, i) => ligne(MOIS[i], r)).join("")}</tbody><tfoot>${ligne("Total", T)}</tfoot></table></div>
@@ -455,8 +459,25 @@ function drawCaisse() {
 
     ${mixtes.length ? `<section class="sec" style="margin-top:18px"><h3>Day Spa payés en partie en espèces</h3><p class="muted small" style="margin-top:0">Indiquez la part payée en espèces pour qu'elle entre dans le compte caisse.</p><div class="tablewrap card" style="padding:0"><table class="t"><tbody>${mixtes.map(r => `<tr><td>${dateShort(r.date)}</td><td>${esc(r.nom || "")}</td><td>${esc(r.reglement || "")}</td><td class="r num">${eur(r.total)}</td><td class="r" style="width:150px"><input type="text" inputmode="decimal" data-mixte="${esc(r.id)}" value="${esc(cfg.mixtes?.[r.id] ?? "")}" placeholder="dont espèces" style="width:120px;text-align:right"></td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
   const inp = $("#ccCompte"), ec = $("#ccEcart");
-  inp.addEventListener("input", () => { const v = parseNum(inp.value); if (v == null) { ec.textContent = "l'écart s'affiche ici"; return; } const d = r2(v - soldeAuj); ec.textContent = d === 0 ? "la caisse est juste ✓" : `${d > 0 ? "excédent" : "manque"} de ${eur(Math.abs(d))}`; });
+  const ecart = () => { const v = parseNum(inp.value); if (v == null) { ec.textContent = "l'écart s'affiche ici"; return; } const d = r2(v - soldeAuj); ec.textContent = d === 0 ? "la caisse est juste ✓" : `${d > 0 ? "excédent" : "manque"} de ${eur(Math.abs(d))}`; };
+  inp.addEventListener("input", ecart);
+  if (st.calc) {
+    const maj = () => {
+      const c = comptage(), tb = r2(sum(BILLETS.map(v => v * (c[v] || 0)))), tp = r2(sum(PIECES.map(v => v * (c[v] || 0))));
+      [...BILLETS, ...PIECES].forEach(v => { const e = $(`[data-sub="${v}"]`); if (e) e.textContent = eur(r2(v * (c[v] || 0))); });
+      $('[data-subt="Billets"]').textContent = eur(tb); $('[data-subt="Pièces"]').textContent = eur(tp); $("#calcTot").textContent = eur(r2(tb + tp));
+      inp.value = String(r2(tb + tp)).replace(".", ","); ecart();
+    };
+    $("#caV").querySelectorAll("[data-cnt]").forEach(i => i.addEventListener("input", () => {
+      const c = comptage(), n = Math.max(0, Math.floor(Number(i.value) || 0)); if (n) c[i.dataset.cnt] = n; else delete c[i.dataset.cnt]; setComptage(c); maj();
+    }));
+    maj();
+  }
 }
+/* Calculateur de caisse : nombre de billets et de pièces, gardé sur ce poste */
+const BILLETS = [500, 200, 100, 50, 20, 10, 5], PIECES = [2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01], CPT = "lagrange-comptage-caisse";
+function comptage() { if (!st.cnt) { try { st.cnt = JSON.parse(localStorage.getItem(CPT) || "{}") || {}; } catch { st.cnt = {}; } } return st.cnt; }
+function setComptage(c) { st.cnt = c; try { localStorage.setItem(CPT, JSON.stringify(c)); } catch {} }
 function openMvt(id, type) {
   const x = id ? ctx.store.get(COL_CAISSE, id) : { date: todayS(), type: type || "depot", montant: "", libelle: "" }, d = $("#caDlg");
   if (!x) return;
@@ -684,6 +705,8 @@ async function onClick(e) {
     case "ent": st.ent = b.dataset.k; draw(); break;
     case "detEnt": st.detEnt = b.dataset.k; draw(); break;
     case "filtre": st.filtre = b.dataset.k; draw(); break;
+    case "calcToggle": st.calc = !st.calc; draw(); break;
+    case "calcZero": setComptage({}); draw(); break;
     case "mvNew": openMvt(null, b.dataset.k); break;
     case "mvEdit": openMvt(b.dataset.id); break;
     case "ccDebut": openDebut(); break;
