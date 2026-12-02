@@ -119,20 +119,41 @@ export const T = {
   }
 };
 
-/* Mail envoyé au client avec son lien (texte simple, ouvert dans Gmail) */
-export function mailFormulaire(l, { prenomNom, arr, dep, lien }) {
-  const d = s => s ? s.split("-").reverse().join("/") : "";
-  const sign = "Amaury et Roxane GRISS\nSASU IG GESTION\n+33 (0)7 83 35 44 66\nhttps://www.la-grange.alsace";
-  if (l === "de") return {
-    su: "Ihr Aufenthalt im Domaine La Grange - Informationen für Ihren Mietvertrag",
-    body: `Guten Tag${prenomNom ? " " + prenomNom : ""},\n\nwir freuen uns, Sie vom ${d(arr)} bis ${d(dep)} im Domaine La Grange begrüßen zu dürfen.\n\nDamit wir das Ferienhaus bestmöglich vorbereiten und Ihren Mietvertrag erstellen können, füllen Sie bitte dieses kurze Formular aus:\n${lien}\n\nDen Mietvertrag erhalten Sie anschließend zur elektronischen Unterschrift (DocuSign).\n\nBis bald,\n${sign}`
-  };
-  if (l === "en") return {
-    su: "Your stay at Domaine La Grange - information for your rental agreement",
-    body: `Hello${prenomNom ? " " + prenomNom : ""},\n\nWe look forward to welcoming you to Domaine La Grange from ${d(arr)} to ${d(dep)}.\n\nTo help us prepare the house and draw up your rental agreement, please fill in this short form:\n${lien}\n\nYou will then receive the rental agreement for electronic signature (DocuSign).\n\nSee you soon,\n${sign}`
-  };
-  return {
-    su: "Votre séjour au Domaine La Grange - informations pour votre contrat",
-    body: `Bonjour${prenomNom ? " " + prenomNom : ""},\n\nNous nous réjouissons de vous accueillir au Domaine La Grange du ${d(arr)} au ${d(dep)}.\n\nAfin de préparer au mieux le gîte et d'établir votre contrat de location, merci de remplir ce court formulaire :\n${lien}\n\nVous recevrez ensuite le contrat de location à signer électroniquement (DocuSign).\n\nÀ très bientôt,\n${sign}`
-  };
+/* Mail envoyé au client avec son lien : même mise en forme que les mails Day Spa et bons cadeaux
+   (HTML copié puis collé dans Gmail), avec un bouton vers le formulaire au lieu de l'adresse en clair.
+   Le texte simple (repli) garde le lien. */
+const MAILS = {
+  fr: { su: "Votre séjour au Domaine La Grange - informations pour votre contrat", titre: "Votre séjour", bonjour: "Bonjour", du: "Du", au: "au",
+    intro: ["Nous nous réjouissons de vous accueillir au Domaine La Grange.", "Afin de préparer au mieux le gîte et d'établir votre contrat de location, merci de remplir notre court formulaire."],
+    bouton: "Accéder au formulaire", duree: "Quelques minutes suffisent. Vous pourrez corriger vos réponses avec ce même bouton jusqu'à votre arrivée.",
+    suite: "Vous recevrez ensuite votre contrat de location à signer électroniquement (DocuSign).", fin: "À très bientôt au Domaine La Grange.", sign: "Roxane et Amaury" },
+  de: { su: "Ihr Aufenthalt im Domaine La Grange - Informationen für Ihren Mietvertrag", titre: "Ihr Aufenthalt", bonjour: "Guten Tag", du: "Vom", au: "bis",
+    intro: ["Wir freuen uns, Sie im Domaine La Grange begrüßen zu dürfen.", "Damit wir das Ferienhaus bestmöglich vorbereiten und Ihren Mietvertrag erstellen können, füllen Sie bitte unser kurzes Formular aus."],
+    bouton: "Zum Formular", duree: "Das dauert nur wenige Minuten. Über dieselbe Schaltfläche können Sie Ihre Angaben bis zu Ihrer Anreise ändern.",
+    suite: "Anschließend erhalten Sie Ihren Mietvertrag zur elektronischen Unterschrift (DocuSign).", fin: "Bis bald im Domaine La Grange.", sign: "Roxane und Amaury" },
+  en: { su: "Your stay at Domaine La Grange - information for your rental agreement", titre: "Your stay", bonjour: "Hello", du: "From", au: "to",
+    intro: ["We look forward to welcoming you to Domaine La Grange.", "To help us prepare the house and draw up your rental agreement, please fill in our short form."],
+    bouton: "Open the form", duree: "It only takes a few minutes. You can correct your answers with the same button until you arrive.",
+    suite: "You will then receive your rental agreement for electronic signature (DocuSign).", fin: "See you soon at Domaine La Grange.", sign: "Roxane and Amaury" }
+};
+export function mailFormulaire(l, { prenomNom, arr, dep, lien, logo }) {
+  const M = MAILS[l] || MAILS.fr, d = s => s ? s.split("-").reverse().join("/") : "";
+  const e = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const salut = `${M.bonjour}${prenomNom ? " " + prenomNom : ""},`, dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
+  const txt = [salut, "", ...M.intro, "", `La Grange · ${dates}`, "", `${M.bouton} : ${lien}`, M.duree, "", M.suite, "", M.fin, M.sign].join("\n");
+  const B = "#a16c40", G = "Georgia,'Times New Roman',serif", LINE = "#e8d8c9";
+  const P = (x, st = "") => `<p style="margin:0 0 14px;${st}">${x}</p>`;
+  const HR = `<div style="border-top:1px solid ${LINE};margin:30px auto 0;width:70%;font-size:0;line-height:0">&nbsp;</div>`;
+  const img = logo ? `<img src="${e(logo)}" alt="Domaine La Grange Ungersheim" width="280" style="display:block;margin:0 auto;width:280px;max-width:100%;height:auto;border:0">` : "";
+  const bouton = `<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:6px auto 16px"><tr><td style="background:${B};border-radius:8px;text-align:center">
+    <a href="${e(lien)}" target="_blank" style="display:inline-block;padding:14px 30px;font-family:${G};font-size:18px;font-weight:bold;letter-spacing:.5px;color:#ffffff;text-decoration:none;border-radius:8px">${e(M.bouton)}</a></td></tr></table>`;
+  const carte = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:#faf5f0;border:1px solid ${LINE};border-radius:8px;margin:0 0 22px"><tr><td style="padding:18px 22px;text-align:center;color:${B};font-family:${G}">
+    ${P(`<span style="font-size:20px">Gîte La Grange</span>`, "font-weight:bold")}${P(e(dates), "margin:0")}</td></tr></table>`;
+  const html = `<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #ebebed">
+<tr><td style="padding:36px 32px 0;text-align:center;font-family:${G};font-size:32px;line-height:1.25;letter-spacing:1px;color:${B}">${e(M.titre)}</td></tr>
+<tr><td style="padding:18px 32px 0"><div style="border-top:1px solid ${B};font-size:0;line-height:0">&nbsp;</div></td></tr>
+<tr><td style="padding:24px 32px 6px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${P(`<b style="font-size:18px">${e(salut)}</b>`)}${P("<b>" + M.intro.map(e).join("<br>") + "</b>", "margin:0")}</td></tr>
+${img ? `<tr><td style="padding:22px 32px 22px;text-align:center">${img}</td></tr>` : `<tr><td style="padding:12px 0"></td></tr>`}
+<tr><td style="padding:0 32px 30px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${carte}${bouton}${P(e(M.duree), "font-size:14px;font-style:italic")}${P(e(M.suite))}${HR}${P(e(M.fin), "margin-top:24px;font-weight:bold")}${P(e(M.sign), "margin:0")}</td></tr></table>`;
+  return { su: M.su, html, txt };
 }
