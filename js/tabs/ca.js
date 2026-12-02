@@ -1,16 +1,16 @@
-/* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, contrats, caisse.
+/* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, caisse (les contrats ont leur propre onglet).
    Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
 import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
 import { presencesTaxe, caPeriode, calc, carteInfo, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
 import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
-import { COL_FC, ficheDe, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
+import { COL_FC, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
 export { caParMois };
 
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const MC = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
-const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["remp", "Remplissage"], ["contrats", "Contrats"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
+const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["remp", "Remplissage"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
 const pct = x => x == null || !isFinite(x) ? "—" : Math.round(x * 100) + " %";
 const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10).toLocaleString("fr-FR") + " %";
 const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
@@ -31,7 +31,7 @@ export default {
   mount(el, c) {
     ctx = c; root = el;
     const y = new Date().getFullYear();
-    st = { vue: "tdb", year: y, ent: "grange", resYear: String(y), q: "", filtre: "tout", f: { du: "", au: "", canal: "", ch: "" }, fOpen: false, sort: ["arr", 1], ctFiltre: "avenir", detEnt: "grange", imp: null, editing: null };
+    st = { vue: "tdb", year: y, ent: "grange", resYear: String(y), q: "", filtre: "tout", f: { du: "", au: "", canal: "", ch: "" }, fOpen: false, sort: ["arr", 1], detEnt: "grange", imp: null, editing: null };
     el.innerHTML = `
       <div class="page-head"><div><h1>Chiffre d'affaires</h1><p class="sub">Hébergements (exports eviivo), Day Spa et bons cadeaux de l'appli.</p></div>
         <div class="mnav" id="caNav"><button class="iconbtn" data-act="y" data-d="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-act="y" data-d="1" aria-label="Année suivante">›</button></div></div>
@@ -61,7 +61,7 @@ function draw() {
   $("#caNav").hidden = !["tdb", "remp", "caisse"].includes(st.vue);
   root.querySelectorAll("#caTabs button").forEach(b => b.setAttribute("aria-current", b.dataset.k === st.vue ? "page" : "false"));
   if (!vues().some(([k]) => k === st.vue)) st.vue = "tdb";
-  ({ tdb: drawTdb, resas: drawResas, remp: drawRemp, contrats: drawContrats, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
+  ({ tdb: drawTdb, resas: drawResas, remp: drawRemp, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
   lectureSeule($("#caV"));
 }
 const sejours = () => ctx.store.list(COL_SEJ);
@@ -370,54 +370,6 @@ function drawRemp() {
   h += `<section class="sec" style="margin-top:22px"><h2>La Grange, année par année</h2>${annees("grange", 2019)}</section>
     <section class="sec" style="margin-top:22px"><h2>Chambres L'Inspiration, année par année</h2>${annees("chambres", 2023)}</section>`;
   $("#caV").innerHTML = h;
-}
-
-/* ===== Contrats (gîtes) ===== */
-/* fiche client (gîte La Grange) : ouvre la fiche */
-function ficheCell(s) {
-  if (!avecContrat(s) || s.statut !== "Confirmée") return "";
-  return `<button class="btn line sm" data-act="fiche" data-id="${esc(s.id)}">Ouvrir</button>`;
-}
-/* étape où en est la réservation : ce qu'il reste à faire, ou une coche verte quand tout est fait */
-function etape(s) {
-  if (s.statut !== "Confirmée") return "";
-  const ct = s.ct || {}, f = avecContrat(s) ? ficheDe(ctx.store, s.id) : null, t = todayS();
-  const P = (cls, txt) => `<span class="pill ${cls}">${txt}</span>`;
-  if (ct.merci) return P("ok", "✓ tout est fait");
-  if (s.dep <= t) return P("wait", "remerciements à envoyer");
-  if (ct.signe) return P("ok", "contrat signé");
-  if (ct.envoye) return P("open", "contrat envoyé");
-  if (f?.contratLe) return P("ok", "contrat prêt à envoyer");
-  if (f?.reponses) return P("open", "réponses reçues, contrat à faire");
-  if (ct.form || f?.envoyeLe) return P("off", "formulaire envoyé");
-  return P("wait", "formulaire à envoyer");
-}
-function drawContrats() {
-  const t = todayS(), gites = P.ents.filter(e => e.gite && (e.id === "grange" || sejours().some(s => s.ent === e.id))).map(e => e.id);
-  let L = sejours().filter(s => gites.includes(s.ent) && !s.ical && !s.fx && s.arr && s.arr >= (P.debutEviivo || "") && (s.statut === "Confirmée" || s.statut === "Annulée"));
-  const conf = L.filter(s => s.statut === "Confirmée" && s.dep >= t).sort((a, b) => a.arr.localeCompare(b.arr));
-  const next = conf.find(s => s.arr >= t) || conf[0];
-  if (st.ctFiltre === "avenir") L = L.filter(s => s.dep >= t && s.statut === "Confirmée");
-  else if (st.ctFiltre === "afaire") L = L.filter(s => s.statut === "Confirmée" && !(s.ct?.form && s.ct?.envoye && s.ct?.signe && s.ct?.merci));
-  L.sort((a, b) => st.ctFiltre === "tout" ? b.arr.localeCompare(a.arr) : a.arr.localeCompare(b.arr));
-  const alerte = s => {
-    if (s.statut !== "Confirmée" || s.dep < t) return "";
-    if (!s.ct?.signe && s.arr <= addDays(t, 7)) return "bad";
-    if (!s.ct?.envoye && s.arr <= addDays(t, 21)) return "wait";
-    return "";
-  };
-  const box = (s, k) => `<td style="text-align:center"><input type="checkbox" data-act="ct" data-id="${esc(s.id)}" data-k="${k}" ${s.ct?.[k] ? "checked" : ""} aria-label="${k}" ${s.statut !== "Confirmée" ? "disabled" : ""}></td>`;
-  const pers = s => (Number(s.m?.ad ?? s.ad) || 0) + (Number(s.m?.enf ?? s.enf) || 0);
-  const urg = conf.filter(s => alerte(s));
-  $("#caV").innerHTML = `
-    ${next ? `<div class="kpis"><div class="kpi" style="border-color:var(--ok)"><span class="l">Prochaine arrivée${gites.length > 1 ? " · " + esc(entNom(next.ent)) : ""}</span><span class="v">${esc(next.client)}</span><span class="s">${dateShort(next.arr)} → ${dateShort(next.dep)} · ${pers(next)} pers. · ${esc(next.canal)} · ${next.ct?.signe ? "contrat signé" : next.ct?.envoye ? "contrat envoyé, pas encore signé" : "contrat pas encore envoyé"}</span></div>
-      <div class="kpi"><span class="l">À traiter</span><span class="v num">${urg.length}</span><span class="s">${urg.length ? "contrat à envoyer (moins de 3 semaines) ou à faire signer (moins d'une semaine)" : "rien d'urgent"}</span></div></div>` : ""}
-    <div class="toolbar" style="margin:14px 0 12px"><div class="seg">${[["avenir", "À venir"], ["afaire", "Pas terminées"], ["tout", "Toutes"]].map(([k, l]) => `<button data-act="ctFiltre" data-k="${k}" aria-pressed="${k === st.ctFiltre}">${l}</button>`).join("")}</div>
-      <span class="muted small"><span class="pill wait">orange</span> contrat pas envoyé à moins de 3 semaines · <span class="pill bad">rouge</span> pas signé à moins d'une semaine</span></div>
-    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th>Étape</th><th style="text-align:center">Formulaire</th>${RO() ? "" : "<th>Fiche client</th>"}<th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
-      ${L.map(s => { const a = alerte(s), nx = next && s.id === next.id; return `<tr style="${s.statut !== "Confirmée" ? "opacity:.5;text-decoration:line-through" : ""}${a === "bad" ? ";background:var(--danger-soft)" : a === "wait" ? ";background:var(--warn-soft)" : nx ? ";background:var(--ok-soft)" : ""}">
-        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td><td>${etape(s)}</td>${box(s, "form")}${RO() ? "" : `<td>${ficheCell(s)}</td>`}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
-      </tbody></table></div>` : `<div class="card empty">Aucune réservation dans cette liste.</div>`}`;
 }
 
 /* ===== Caisse ===== */
@@ -753,7 +705,6 @@ async function onClick(e) {
     case "ccDebut": openDebut(); break;
     case "fToggle": st.fOpen = !st.fOpen; draw(); break;
     case "fReset": st.f = { du: "", au: "", canal: "", ch: "" }; draw(); break;
-    case "ctFiltre": st.ctFiltre = b.dataset.k; draw(); break;
     case "sort": st.sort = st.sort[0] === b.dataset.k ? [b.dataset.k, -st.sort[1]] : [b.dataset.k, b.dataset.k === "arr" ? 1 : -1]; draw(); break;
     case "open": openFiche(b.dataset.id); break;
     case "fiche": if (!RO()) { if ($("#caDlg").open) $("#caDlg").close(); ouvrirFiche(ctx, b.dataset.id); } break;
