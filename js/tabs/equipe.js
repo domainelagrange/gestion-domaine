@@ -1,7 +1,7 @@
 /* Onglet Équipe & réglages : accès des personnes, sauvegarde, informations */
 import { $, esc, toast, download, todayS, dateShort } from "../util.js";
 
-const ROLES = { gestion: "Gestion (tout voir)", intervenant: "Intervenant(e) ménage", attente: "En attente" };
+const ROLES = { gestion: "Gestion (tout voir)", intervenant: "Intervenant(e) ménage", comptable: "Comptable (CA en lecture seule)", attente: "En attente" };
 let ctx, root;
 
 export default {
@@ -40,7 +40,7 @@ function drawMembers() {
     ${ctx.store.members.map(m => `<tr><td>${esc(m.name || "—")}</td><td>${esc(m.email || "")}</td><td>${m.user_id === me ? `<b>${ROLES[m.role]}</b> (vous)` :
       `<select data-uid="${m.user_id}" aria-label="Accès de ${esc(m.name || m.email)}">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${k === m.role ? "selected" : ""}>${l}</option>`).join("")}</select>`}</td><td>${dateShort((m.created_at || "").slice(0, 10))}</td></tr>`).join("")}
     </tbody></table></div>
-    <p class="muted small">Pour ajouter quelqu'un : envoyez-lui l'adresse du logiciel ; il clique sur « Créer mon accès », puis vous choisissez son accès ici. « Intervenant(e) ménage » ne voit que ses heures et le planning ménage.</p>`;
+    <p class="muted small">Pour ajouter quelqu'un : envoyez-lui l'adresse du logiciel ; il clique sur « Créer mon accès », puis vous choisissez son accès ici. « Intervenant(e) ménage » ne voit que ses heures et le planning ménage. « Comptable » ne voit que le Chiffre d'affaires, sans pouvoir rien modifier.</p>`;
   el.querySelectorAll("select[data-uid]").forEach(s => s.addEventListener("change", async () => {
     try { await ctx.store.setMemberRole(s.dataset.uid, s.value); toast("Accès mis à jour"); } catch (e) { toast("Erreur : " + e.message); }
   }));
