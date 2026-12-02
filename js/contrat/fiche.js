@@ -99,7 +99,7 @@ function dessiner() {
     </div>
     <p class="muted small" style="margin:0">Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Il peut corriger ses réponses avec le même lien jusqu'à son arrivée. Ses réponses arrivent ici toutes seules.</p>
     ${rep ? `<h3 style="margin-top:8px">Réponses du client</h3><div class="card" style="padding:14px 16px">${reponsesHTML(s, rep)}</div>` : ""}
-    <h3 style="margin-top:8px">Contrat de location ${f.contratLe ? `<span class="pill ok">PDF créé le ${dateShort(f.contratLe)}</span>` : ""}</h3>
+    <h3 style="margin-top:8px">Contrat de location ${f.contratLe ? `<span class="pill ok">prêt, PDF créé le ${dateShort(f.contratLe)}</span> <button class="linkbtn" type="button" data-a="nonpret" style="font-size:13px;text-transform:none;letter-spacing:0">Remettre en « non prêt »</button>` : ""}</h3>
     <p class="muted small" style="margin:0">Rempli à partir des réponses du client et de la réservation. Corrigez une case si besoin : la correction est gardée sur la fiche.</p>
     <div class="grid2">
       <label class="f">Nom du locataire<input type="text" data-c="nom" value="${v(d.nom)}" maxlength="120"></label>
@@ -182,14 +182,18 @@ async function onClick(e) {
         dessiner(); break;
       }
       case "save": await enregistrer(); toast("Fiche client enregistrée"); dessiner(); break;
+      case "nonpret": { const data = await enregistrer(); delete data.contratLe; await ctx.store.put(COL_FC, ficheId(sejId), data); toast("Contrat remis en « non prêt »"); dessiner(); break; }
       case "pdf": {
+        /* contrat incomplet : PDF possible (essai), mais il n'est pas marqué « prêt » */
+        const f0 = await enregistrer(), d0 = donneesContrat(ctx.store, s, f0);
+        const manque = [["nom", "nom"], ["adresse", "adresse"], ["tel", "téléphone"], ["email", "courriel"]].filter(([k]) => !String(d0[k] || "").trim()).map(([, l]) => l);
+        if (manque.length && !confirm(`Il manque : ${manque.join(", ")}.\nTélécharger quand même un PDF d'essai ? Le contrat ne sera pas marqué « prêt ».`)) break;
         b.disabled = true; b.textContent = "Création du PDF…";
-        const f = await enregistrer({ contratLe: new Date().toISOString().slice(0, 10) });
+        const f = manque.length ? f0 : await enregistrer({ contratLe: new Date().toISOString().slice(0, 10) });
         const d = donneesContrat(ctx.store, s, f);
-        if (!d.nom || !d.adresse) toast("Attention : nom ou adresse du locataire manquant dans le contrat.");
         const doc = await contratPDF(d);
         doc.save(nomFichierContrat(d));
-        toast("Contrat téléchargé (dossier Téléchargements) : à envoyer par DocuSign.");
+        toast(manque.length ? "PDF d'essai téléchargé (contrat incomplet, pas marqué prêt)." : "Contrat prêt et téléchargé (dossier Téléchargements) : à envoyer par DocuSign.");
         dessiner(); break;
       }
     }

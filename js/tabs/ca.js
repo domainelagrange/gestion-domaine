@@ -373,12 +373,24 @@ function drawRemp() {
 }
 
 /* ===== Contrats (gîtes) ===== */
-/* fiche client (gîte La Grange) : état du formulaire et du contrat, ouvre la fiche */
+/* fiche client (gîte La Grange) : ouvre la fiche */
 function ficheCell(s) {
   if (!avecContrat(s) || s.statut !== "Confirmée") return "";
-  const f = ficheDe(ctx.store, s.id);
-  const p = f?.contratLe ? '<span class="pill ok">contrat prêt</span>' : f?.reponses ? '<span class="pill ok">réponses reçues</span>' : f?.envoyeLe ? '<span class="pill wait">en attente du client</span>' : "";
-  return `<button class="btn line sm" data-act="fiche" data-id="${esc(s.id)}">Ouvrir</button> ${p}`;
+  return `<button class="btn line sm" data-act="fiche" data-id="${esc(s.id)}">Ouvrir</button>`;
+}
+/* étape où en est la réservation : ce qu'il reste à faire, ou une coche verte quand tout est fait */
+function etape(s) {
+  if (s.statut !== "Confirmée") return "";
+  const ct = s.ct || {}, f = avecContrat(s) ? ficheDe(ctx.store, s.id) : null, t = todayS();
+  const P = (cls, txt) => `<span class="pill ${cls}">${txt}</span>`;
+  if (ct.merci) return P("ok", "✓ tout est fait");
+  if (s.dep <= t) return P("wait", "remerciements à envoyer");
+  if (ct.signe) return P("ok", "contrat signé");
+  if (ct.envoye) return P("open", "contrat envoyé");
+  if (f?.contratLe) return P("ok", "contrat prêt à envoyer");
+  if (f?.reponses) return P("open", "réponses reçues, contrat à faire");
+  if (ct.form || f?.envoyeLe) return P("off", "formulaire envoyé");
+  return P("wait", "formulaire à envoyer");
 }
 function drawContrats() {
   const t = todayS(), gites = P.ents.filter(e => e.gite && (e.id === "grange" || sejours().some(s => s.ent === e.id))).map(e => e.id);
@@ -402,9 +414,9 @@ function drawContrats() {
       <div class="kpi"><span class="l">À traiter</span><span class="v num">${urg.length}</span><span class="s">${urg.length ? "contrat à envoyer (moins de 3 semaines) ou à faire signer (moins d'une semaine)" : "rien d'urgent"}</span></div></div>` : ""}
     <div class="toolbar" style="margin:14px 0 12px"><div class="seg">${[["avenir", "À venir"], ["afaire", "Pas terminées"], ["tout", "Toutes"]].map(([k, l]) => `<button data-act="ctFiltre" data-k="${k}" aria-pressed="${k === st.ctFiltre}">${l}</button>`).join("")}</div>
       <span class="muted small"><span class="pill wait">orange</span> contrat pas envoyé à moins de 3 semaines · <span class="pill bad">rouge</span> pas signé à moins d'une semaine</span></div>
-    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th style="text-align:center">Formulaire</th>${RO() ? "" : "<th>Fiche client</th>"}<th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
+    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th>Étape</th><th style="text-align:center">Formulaire</th>${RO() ? "" : "<th>Fiche client</th>"}<th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
       ${L.map(s => { const a = alerte(s), nx = next && s.id === next.id; return `<tr style="${s.statut !== "Confirmée" ? "opacity:.5;text-decoration:line-through" : ""}${a === "bad" ? ";background:var(--danger-soft)" : a === "wait" ? ";background:var(--warn-soft)" : nx ? ";background:var(--ok-soft)" : ""}">
-        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td>${box(s, "form")}${RO() ? "" : `<td>${ficheCell(s)}</td>`}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
+        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td><td>${etape(s)}</td>${box(s, "form")}${RO() ? "" : `<td>${ficheCell(s)}</td>`}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="card empty">Aucune réservation dans cette liste.</div>`}`;
 }
 
