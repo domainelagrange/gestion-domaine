@@ -14,7 +14,6 @@ export const PEIGNOIRS = [
   ["e1112", "Enfant 11-12 ans", "Kind 11-12 Jahre", "Child 11-12 years", 1]
 ];
 export const CHAUSSONS = [
-  ["s", "S (30/35)", "S (30/35)", "S (30/35)", 8],
   ["m", "M (35/40)", "M (35/40)", "M (35/40)", 8],
   ["l", "L (41/43)", "L (41/43)", "L (41/43)", 8],
   ["xl", "XL (44/46)", "XL (44/46)", "XL (44/46)", 8]
