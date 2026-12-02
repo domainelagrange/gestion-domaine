@@ -49,9 +49,23 @@ export function donneesContrat(store, s, f = ficheDe(store, s.id)) {
   };
 }
 
-let ctx, sejId, dlg;
+let ctx, sejId, dlg, LOGO = null;
+/* logo intégré au mail (comme les mails Day Spa et bons cadeaux) */
+async function logoURI() {
+  if (LOGO) return LOGO;
+  try { const bl = await (await fetch("img/logo-domaine.jpg")).blob(); LOGO = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(bl); }); }
+  catch { LOGO = new URL("img/logo-domaine.jpg", location.href).href; }
+  return LOGO;
+}
+/* copie le mail avec sa mise en forme, pour un Ctrl + V dans Gmail */
+async function copieMail(M) {
+  try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([M.html], { type: "text/html" }), "text/plain": new Blob([M.txt], { type: "text/plain" }) })]); return true; } catch { }
+  const d = document.createElement("div"); d.contentEditable = "true"; d.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff;color:#000"; d.innerHTML = M.html;
+  document.body.appendChild(d); const r = document.createRange(); r.selectNodeContents(d); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  let ok = false; try { ok = document.execCommand("copy"); } catch { } sel.removeAllRanges(); d.remove(); return ok;
+}
 export function ouvrirFiche(c, id) {
-  ctx = c; sejId = id;
+  ctx = c; sejId = id; logoURI();
   dlg = $("#fcDlg");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "fcDlg"; dlg.style.maxWidth = "min(860px,calc(100vw - 24px))"; document.body.appendChild(dlg); dlg.addEventListener("click", onClick); dlg.addEventListener("input", onInput); }
   dessiner();
@@ -99,8 +113,10 @@ function dessiner() {
       <button class="btn" type="button" data-a="mail">Envoyer le lien par e-mail</button>
       <button class="btn ghost" type="button" data-a="copy">Copier le lien</button>
       <button class="btn line" type="button" data-a="voir">Ouvrir le formulaire</button>
+      <button class="linkbtn" type="button" data-a="apercuMail">Voir le mail</button>
     </div>
-    <p class="muted small" style="margin:0">Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Il peut corriger ses réponses avec le même lien jusqu'à son arrivée. Ses réponses arrivent ici toutes seules.</p>
+    <div id="fcMail" hidden style="padding:12px;background:#f4eeea;border-radius:10px;color:#222"></div>
+    <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme (avec un bouton vers le formulaire) et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Il peut corriger ses réponses avec le même lien jusqu'à son arrivée. Ses réponses arrivent ici toutes seules.</p>
     ${rep ? `<h3 style="margin-top:8px">Réponses du client</h3><div class="card" style="padding:14px 16px">${reponsesHTML(s, rep)}</div>` : ""}
     <h3 style="margin-top:8px">Contrat de location ${f.contratLe ? `<span class="pill ok">prêt, PDF créé le ${dateShort(f.contratLe)}</span> <button class="linkbtn" type="button" data-a="nonpret" style="font-size:13px;text-transform:none;letter-spacing:0">Remettre en « non prêt »</button>` : ""}</h3>
     <p class="muted small" style="margin:0">Rempli à partir des réponses du client et de la réservation. Corrigez une case si besoin : la correction est gardée sur la fiche.</p>
@@ -179,13 +195,20 @@ async function onClick(e) {
       case "voir": { const f = await assurerJeton(); window.open(lienFormulaire(f.token, f.lang), "_blank", "noopener"); dessiner(); break; }
       case "mail": {
         const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {};
-        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l) });
+        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
         const g = settings().dayspa.gmail, enc = encodeURIComponent;
-        window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(rep.email || "")}&su=${enc(M.su)}&body=${enc(M.body)}`, "_blank", "noopener");
+        const ok = await copieMail(M);
+        window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(rep.email || "")}&su=${enc(M.su)}${ok ? "" : "&body=" + enc(M.txt)}`, "_blank", "noopener");
         await enregistrer({ envoyeLe: new Date().toISOString().slice(0, 10) });
         if (!s.ct?.form) { const data = { ...s, ct: { ...(s.ct || {}), form: true } }; delete data.id; delete data.owner; await ctx.store.put(COL_SEJ, s.id, data); }
-        toast("Gmail ouvert avec le mail et le lien : ajoutez l'adresse du client si besoin, puis envoyez.");
+        toast(ok ? "Mail copié et Gmail ouvert : cliquez dans le message, Ctrl + V, ajoutez l'adresse si besoin, puis envoyez." : "Gmail ouvert avec le mail en texte simple : ajoutez l'adresse du client si besoin, puis envoyez.");
         dessiner(); break;
+      }
+      case "apercuMail": {
+        const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {}, box = $("#fcMail");
+        if (!box.hidden) { box.hidden = true; break; }
+        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l), logo: await logoURI() });
+        box.innerHTML = `<div class="muted small" style="margin-bottom:8px"><b>Objet :</b> ${esc(M.su)}</div>${M.html}`; box.hidden = false; break;
       }
       case "save": await enregistrer(); toast("Fiche client enregistrée"); dessiner(); break;
       case "nonpret": { const data = await enregistrer(); delete data.contratLe; await ctx.store.put(COL_FC, ficheId(sejId), data); toast("Contrat remis en « non prêt »"); dessiner(); break; }
