@@ -50,7 +50,7 @@ export const T = {
     intro: "Merci de remplir ce formulaire : il nous permet de préparer le gîte pour vous et d'établir votre contrat de location.",
     sejour: "Votre séjour", du: "du", au: "au",
     s_sign: "Coordonnées de la personne qui signe le contrat",
-    nom: "Nom et prénom", adresse: "Adresse postale complète (n°, rue, code postal, ville, pays)", email: "Adresse e-mail", tel: "Numéro de téléphone", naissance: "Date de naissance",
+    civ: "Civilité", civF: "Madame", civM: "Monsieur", nom: "Nom et prénom", adresse: "Adresse postale complète (n°, rue, code postal, ville, pays)", email: "Adresse e-mail", tel: "Numéro de téléphone", naissance: "Date de naissance",
     s_hotes: "Les personnes qui séjournent", nb: "Nombre total de personnes (adultes et enfants, vous compris)",
     hote: "Personne", hote_nom: "Nom et prénom", hote_naiss: "Date de naissance",
     s_peignoirs: "Peignoirs et chaussons", peignoirs: "Nombre de peignoirs par taille", chaussons: "Nombre de paires de chaussons par taille",
@@ -61,9 +61,8 @@ export const T = {
     s_pdj: "Petits-déjeuners", pdj_intro: "Le Domaine La Grange vous propose des formules petit-déjeuner.", pdj_q: "Souhaitez-vous profiter des formules petit-déjeuner ?",
     oui: "Oui", non: "Non", facultatif: "facultatif", obligatoire: "Merci de répondre à cette question.",
     envoyer: "Envoyer mes informations", envoi: "Envoi…",
-    merci: "Merci, vos informations sont bien enregistrées !", merci2: "Nous préparons votre contrat de location et le gîte. Vous pouvez encore corriger vos réponses avec ce même lien jusqu'à votre arrivée.",
-    deja: "Vous avez déjà envoyé vos informations le {d}. Vous pouvez les corriger ci-dessous puis les renvoyer.",
-    corriger: "Corriger mes réponses",
+    merci: "Merci, vos informations sont bien enregistrées !", merci2: "Nous préparons votre contrat de location et le gîte.", erreurMail: "Si vous avez remarqué une erreur dans vos réponses, écrivez-nous simplement à contact@la-grange.alsace.",
+    deja: "Vos informations nous sont bien parvenues le {d}. Merci !",
     invalide: "Ce lien n'est pas valide. Merci d'utiliser le lien reçu par e-mail ou de nous contacter.",
     ferme: "Ce séjour a déjà commencé : le formulaire est fermé. Pour toute modification, contactez-nous.",
     erreur: "L'envoi n'a pas abouti. Vérifiez votre connexion et réessayez.",
@@ -74,7 +73,7 @@ export const T = {
     intro: "Bitte füllen Sie dieses Formular aus: So können wir das Ferienhaus für Sie vorbereiten und Ihren Mietvertrag erstellen.",
     sejour: "Ihr Aufenthalt", du: "vom", au: "bis",
     s_sign: "Angaben zur Person, die den Vertrag unterschreibt",
-    nom: "Name und Vorname", adresse: "Vollständige Postanschrift (Nr., Straße, PLZ, Ort, Land)", email: "E-Mail-Adresse", tel: "Telefonnummer", naissance: "Geburtsdatum",
+    civ: "Anrede", civF: "Frau", civM: "Herr", nom: "Name und Vorname", adresse: "Vollständige Postanschrift (Nr., Straße, PLZ, Ort, Land)", email: "E-Mail-Adresse", tel: "Telefonnummer", naissance: "Geburtsdatum",
     s_hotes: "Die anreisenden Personen", nb: "Gesamtzahl der Personen (Erwachsene und Kinder, Sie eingeschlossen)",
     hote: "Person", hote_nom: "Name und Vorname", hote_naiss: "Geburtsdatum",
     s_peignoirs: "Bademäntel und Hausschuhe", peignoirs: "Anzahl der Bademäntel pro Größe", chaussons: "Anzahl der Paar Hausschuhe pro Größe",
@@ -85,9 +84,8 @@ export const T = {
     s_pdj: "Frühstück", pdj_intro: "Der Domaine La Grange bietet Ihnen Frühstücksangebote an.", pdj_q: "Möchten Sie unsere Frühstücksangebote nutzen?",
     oui: "Ja", non: "Nein", facultatif: "optional", obligatoire: "Bitte beantworten Sie diese Frage.",
     envoyer: "Meine Angaben senden", envoi: "Wird gesendet…",
-    merci: "Vielen Dank, Ihre Angaben wurden gespeichert!", merci2: "Wir bereiten Ihren Mietvertrag und das Ferienhaus vor. Mit demselben Link können Sie Ihre Angaben bis zu Ihrer Anreise noch ändern.",
-    deja: "Sie haben Ihre Angaben bereits am {d} gesendet. Sie können sie unten ändern und erneut senden.",
-    corriger: "Meine Angaben ändern",
+    merci: "Vielen Dank, Ihre Angaben wurden gespeichert!", merci2: "Wir bereiten Ihren Mietvertrag und das Ferienhaus vor.", erreurMail: "Falls Ihnen ein Fehler in Ihren Angaben aufgefallen ist, schreiben Sie uns einfach an contact@la-grange.alsace.",
+    deja: "Ihre Angaben sind am {d} bei uns eingegangen. Vielen Dank!",
     invalide: "Dieser Link ist ungültig. Bitte verwenden Sie den Link aus unserer E-Mail oder kontaktieren Sie uns.",
     ferme: "Dieser Aufenthalt hat bereits begonnen: Das Formular ist geschlossen. Für Änderungen kontaktieren Sie uns bitte.",
     erreur: "Das Senden ist fehlgeschlagen. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -98,7 +96,7 @@ export const T = {
     intro: "Please fill in this form: it helps us prepare the house for you and draw up your rental agreement.",
     sejour: "Your stay", du: "from", au: "to",
     s_sign: "Details of the person signing the agreement",
-    nom: "Full name", adresse: "Full postal address (no., street, postcode, town, country)", email: "Email address", tel: "Phone number", naissance: "Date of birth",
+    civ: "Title", civF: "Ms", civM: "Mr", nom: "Full name", adresse: "Full postal address (no., street, postcode, town, country)", email: "Email address", tel: "Phone number", naissance: "Date of birth",
     s_hotes: "Guests", nb: "Total number of guests (adults and children, including you)",
     hote: "Guest", hote_nom: "Full name", hote_naiss: "Date of birth",
     s_peignoirs: "Bathrobes and slippers", peignoirs: "Number of bathrobes per size", chaussons: "Number of pairs of slippers per size",
@@ -109,9 +107,8 @@ export const T = {
     s_pdj: "Breakfast", pdj_intro: "Domaine La Grange offers breakfast packages.", pdj_q: "Would you like to enjoy our breakfast packages?",
     oui: "Yes", non: "No", facultatif: "optional", obligatoire: "Please answer this question.",
     envoyer: "Send my information", envoi: "Sending…",
-    merci: "Thank you, your information has been saved!", merci2: "We are preparing your rental agreement and the house. You can still correct your answers with this same link until you arrive.",
-    deja: "You already sent your information on {d}. You can correct it below and send it again.",
-    corriger: "Correct my answers",
+    merci: "Thank you, your information has been saved!", merci2: "We are preparing your rental agreement and the house.", erreurMail: "If you notice a mistake in your answers, simply email us at contact@la-grange.alsace.",
+    deja: "We received your information on {d}. Thank you!",
     invalide: "This link is not valid. Please use the link from our email or contact us.",
     ferme: "This stay has already started: the form is closed. For any change, please contact us.",
     erreur: "Sending failed. Please check your connection and try again.",
@@ -123,23 +120,42 @@ export const T = {
    (HTML copié puis collé dans Gmail), avec un bouton vers le formulaire au lieu de l'adresse en clair.
    Le texte simple (repli) garde le lien. */
 const MAILS = {
-  fr: { su: "Votre séjour au Domaine La Grange - informations pour votre contrat", titre: "Votre séjour", bonjour: "Bonjour", du: "Du", au: "au",
+  fr: { su: "Votre séjour au Domaine La Grange - informations pour votre contrat", titre: "Votre séjour", du: "Du", au: "au",
     intro: ["Nous nous réjouissons de vous accueillir au Domaine La Grange.", "Afin de préparer au mieux le gîte et d'établir votre contrat de location, merci de remplir notre court formulaire."],
-    bouton: "Accéder au formulaire", duree: "Quelques minutes suffisent. Vous pourrez corriger vos réponses avec ce même bouton jusqu'à votre arrivée.",
+    bouton: "Accéder au formulaire", duree: "Quelques minutes suffisent.",
     suite: "Vous recevrez ensuite votre contrat de location à signer électroniquement (DocuSign).", fin: "À très bientôt au Domaine La Grange.", sign: "Roxane et Amaury" },
-  de: { su: "Ihr Aufenthalt im Domaine La Grange - Informationen für Ihren Mietvertrag", titre: "Ihr Aufenthalt", bonjour: "Guten Tag", du: "Vom", au: "bis",
+  de: { su: "Ihr Aufenthalt im Domaine La Grange - Informationen für Ihren Mietvertrag", titre: "Ihr Aufenthalt", du: "Vom", au: "bis",
     intro: ["Wir freuen uns, Sie im Domaine La Grange begrüßen zu dürfen.", "Damit wir das Ferienhaus bestmöglich vorbereiten und Ihren Mietvertrag erstellen können, füllen Sie bitte unser kurzes Formular aus."],
-    bouton: "Zum Formular", duree: "Das dauert nur wenige Minuten. Über dieselbe Schaltfläche können Sie Ihre Angaben bis zu Ihrer Anreise ändern.",
+    bouton: "Zum Formular", duree: "Das dauert nur wenige Minuten.",
     suite: "Anschließend erhalten Sie Ihren Mietvertrag zur elektronischen Unterschrift (DocuSign).", fin: "Bis bald im Domaine La Grange.", sign: "Roxane und Amaury" },
-  en: { su: "Your stay at Domaine La Grange - information for your rental agreement", titre: "Your stay", bonjour: "Hello", du: "From", au: "to",
+  en: { su: "Your stay at Domaine La Grange - information for your rental agreement", titre: "Your stay", du: "From", au: "to",
     intro: ["We look forward to welcoming you to Domaine La Grange.", "To help us prepare the house and draw up your rental agreement, please fill in our short form."],
-    bouton: "Open the form", duree: "It only takes a few minutes. You can correct your answers with the same button until you arrive.",
+    bouton: "Open the form", duree: "It only takes a few minutes.",
     suite: "You will then receive your rental agreement for electronic signature (DocuSign).", fin: "See you soon at Domaine La Grange.", sign: "Roxane and Amaury" }
 };
-export function mailFormulaire(l, { prenomNom, arr, dep, lien, logo }) {
+/* Nom de famille pour la salutation : les mots en MAJUSCULES s'il y en a (« Caroline TOLSDORF »), sinon le dernier mot
+   (« Pascal Breyne »). Un nom tout en majuscules est remis en casse normale (« Tolsdorf »). */
+export function nomDeFamille(nom) {
+  const parts = String(nom || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  const maj = w => w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase();
+  const n = parts.some(w => !maj(w)) && parts.some(maj) ? parts.filter(maj).join(" ") : parts[parts.length - 1];
+  return n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase()) : n;
+}
+/* « Bonjour Monsieur Breyne, » ; sans civilité connue : formule neutre */
+export function salutation(l, civ, nom) {
+  const n = String(nom || "").trim();
+  const S = {
+    fr: { m: `Bonjour Monsieur ${n}`, f: `Bonjour Madame ${n}`, x: "Madame, Monsieur" },
+    de: { m: `Sehr geehrter Herr ${n}`, f: `Sehr geehrte Frau ${n}`, x: "Sehr geehrte Damen und Herren" },
+    en: { m: `Dear Mr ${n}`, f: `Dear Ms ${n}`, x: "Dear Sir or Madam" }
+  }[l] || {};
+  return ((n && S[civ]) || S.x || "Bonjour") + ",";
+}
+export function mailFormulaire(l, { civ, nom, arr, dep, lien, logo }) {
   const M = MAILS[l] || MAILS.fr, d = s => s ? s.split("-").reverse().join("/") : "";
   const e = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const salut = `${M.bonjour}${prenomNom ? " " + prenomNom : ""},`, dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
+  const salut = salutation(l, civ, nom), dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
   const txt = [salut, "", ...M.intro, "", `La Grange · ${dates}`, "", `${M.bouton} : ${lien}`, M.duree, "", M.suite, "", M.fin, M.sign].join("\n");
   const B = "#a16c40", G = "Georgia,'Times New Roman',serif", LINE = "#e8d8c9";
   const P = (x, st = "") => `<p style="margin:0 0 14px;${st}">${x}</p>`;

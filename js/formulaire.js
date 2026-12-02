@@ -18,7 +18,7 @@ const t = k => T[L][k];
 async function start() {
   if (!token) return fatal("invalide");
   if (APERCU) {
-    info = { arr: "2027-03-12", dep: "2027-03-15", client: "Exemple", ad: 2, enf: 2, ouvert: true, reponses: null };
+    info = { arr: "2027-03-12", dep: "2027-03-15", client: "Exemple", ad: 2, enf: 2, ouvert: true, reponses: null, recuLe: new URLSearchParams(location.search).has("recu") ? "2027-02-20T18:30" : null };
   } else {
     try {
       const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
@@ -31,6 +31,7 @@ async function start() {
   if (!info) { L = L || langNav(); return fatal("invalide"); }
   L = L || (["fr", "de", "en"].includes(info.lang) ? info.lang : langNav());
   R = structuredClone(info.reponses || {});
+  if (info.recuLe) { sent = true; return dejaRecu(); }
   if (!info.ouvert) return fatal("ferme");
   draw();
 }
@@ -66,9 +67,10 @@ function draw() {
   $("#fc").innerHTML = head() + `
   <h1>${esc(t("titre"))}</h1>
   <div class="stay">${esc(t("sejour"))} ${esc(t("du"))} ${esc(dateL(info.arr))} ${esc(t("au"))} ${esc(dateL(info.dep))}</div>
-  ${info.recuLe ? `<p class="note info">${esc(t("deja").replace("{d}", new Date(info.recuLe).toLocaleDateString({ fr: "fr-FR", de: "de-DE", en: "en-GB" }[L])))}</p>` : `<p class="muted">${esc(t("intro"))}</p>`}
+  <p class="muted">${esc(t("intro"))}</p>
   <form id="f" novalidate>
     <section class="card"><h2>${esc(t("s_sign"))}</h2>
+      <div class="q" data-q="civ"><span class="ql">${esc(t("civ"))}</span><div class="yn">${radio("civ", "f", t("civF"))}${radio("civ", "m", t("civM"))}</div></div>
       ${field("nom", t("nom"), "text", 'autocomplete="name" maxlength="120" required')}
       ${field("adresse", t("adresse"), "textarea", 'autocomplete="street-address" maxlength="300" required')}
       <div class="grid2">${field("email", t("email"), "email", 'autocomplete="email" maxlength="120" required')}${field("tel", t("tel"), "tel", 'autocomplete="tel" maxlength="40" required')}</div>
@@ -144,7 +146,7 @@ function collect() {
   for (const k of ["nom", "adresse", "email", "tel", "naissance", "animAutre", "eventQuoi", "eventDem", "remarques"]) R[k] = v(k);
   R.nb = v("nb") ? +v("nb") : "";
   R.animNb = v("animNb") ? +v("animNb") : "";
-  for (const k of ["bebe", "animaux", "event", "pdj"]) R[k] = f.querySelector(`input[name="${k}"]:checked`)?.value || "";
+  for (const k of ["civ", "bebe", "animaux", "event", "pdj"]) R[k] = f.querySelector(`input[name="${k}"]:checked`)?.value || "";
   R.peignoirs = {}; R.chaussons = {};
   f.querySelectorAll("select[data-grp]").forEach(s => { if (+s.value) R[s.dataset.grp][s.dataset.k] = +s.value; });
   for (const g of ["bebeMat", "animTypes", "animMat"]) R[g] = [...f.querySelectorAll(`input[data-grp="${g}"]:checked`)].map(i => i.value);
@@ -155,7 +157,7 @@ function collect() {
 function valider() {
   const bad = [];
   const need = (ok, q) => { if (!ok) bad.push(q); };
-  need(R.nom, "nom"); need(R.adresse, "adresse"); need(/^\S+@\S+\.\S+$/.test(R.email), "email"); need(R.tel.replace(/\D/g, "").length >= 6, "tel"); need(R.naissance, "naissance");
+  need(R.civ, "civ"); need(R.nom, "nom"); need(R.adresse, "adresse"); need(/^\S+@\S+\.\S+$/.test(R.email), "email"); need(R.tel.replace(/\D/g, "").length >= 6, "tel"); need(R.naissance, "naissance");
   need(R.nb, "nb");
   R.hotes.forEach((h, i) => { need(h?.nom, `h${i + 2}n`); need(h?.naissance, `h${i + 2}d`); });
   need(R.bebe, "bebe"); need(R.animaux, "animaux"); need(R.event, "event"); need(R.pdj, "pdj");
@@ -191,11 +193,18 @@ async function onSubmit(e) {
     console.error(ex); err.hidden = false; err.textContent = t("erreur"); btn.disabled = false; btn.textContent = t("envoyer");
   }
 }
+/* une seule réponse : pas de correction en ligne, le client nous écrit en cas d'erreur */
 function merci() {
   $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div><p class="muted">${esc(t("merci2"))}</p>
-    <button class="btn ghost" id="again">${esc(t("corriger"))}</button><p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
+    <p class="muted">${esc(t("erreurMail"))}</p><p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
   bindLangs(merci);
-  $("#again").onclick = () => { sent = false; info.recuLe = new Date().toISOString(); draw(); };
   window.scrollTo(0, 0);
+}
+function dejaRecu() {
+  document.documentElement.lang = L;
+  const d = new Date(info.recuLe).toLocaleDateString({ fr: "fr-FR", de: "de-DE", en: "en-GB" }[L], { day: "numeric", month: "long", year: "numeric" });
+  $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("deja").replace("{d}", d))}</div><p class="muted">${esc(t("merci2"))}</p>
+    <p class="muted">${esc(t("erreurMail"))}</p><p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
+  bindLangs(dejaRecu);
 }
 start();
