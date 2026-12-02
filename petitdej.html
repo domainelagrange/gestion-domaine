@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Domaine La Grange · Petit-déjeuner</title>
+<meta name="theme-color" content="#95694B">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  body{background:var(--bg)}
+  .fc{max-width:680px;margin:0 auto;padding:22px 16px 60px}
+  .fc-top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+  .fc-top img{width:150px;height:auto;border-radius:8px}
+  .langs{display:flex;gap:4px;background:var(--sunk);padding:4px;border-radius:12px}
+  .langs button{border:0;background:none;padding:7px 11px;border-radius:9px;font-weight:700;color:var(--muted);font-size:13.5px}
+  .langs button[aria-pressed="true"]{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px #0002}
+  .fc h1{font-size:25px;line-height:1.2}
+  .fc .stay{margin:12px 0 4px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-weight:600}
+  .fc section.card{margin-top:16px;display:flex;flex-direction:column;gap:14px}
+  .fc section h2{font-size:18px}
+  .fc label.f{color:var(--ink)}
+  .fc label.f small{color:var(--muted);font-weight:500}
+  .yn{display:flex;gap:8px;flex-wrap:wrap}
+  .yn label{display:flex;align-items:center;gap:8px;padding:9px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:600;background:var(--bg)}
+  .yn label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+  .yn input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  .q{display:flex;flex-direction:column;gap:8px}
+  .q > .ql{font-size:14px;font-weight:600}
+  .counts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .counts label{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;background:var(--bg)}
+  .counts select{width:68px;min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+  .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .checks .check{padding:9px 12px}
+  .hotes{display:flex;flex-direction:column;gap:10px}
+  .hote{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:10px;align-items:end;padding:10px 12px;border-radius:10px;background:var(--sunk)}
+  .hote .n{grid-column:1/-1;font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  @media (max-width:520px){.hote{grid-template-columns:1fr}}
+  .forms{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .forms .fo{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+  .forms .fo b{font-family:var(--f-display);font-size:17px}
+  .forms .fo .px{color:var(--accent);font-weight:700}
+  .forms .fo ul{margin:0;padding-left:16px;font-size:13px;color:var(--muted);line-height:1.45}
+  .jour{padding:12px 14px;border-radius:12px;background:var(--sunk);display:flex;flex-direction:column;gap:10px}
+  .jour .jt{font-weight:700;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+  .jour .off{font-weight:500;font-size:13.5px;display:flex;gap:6px;align-items:center}
+  .pers{padding:10px 12px;border-radius:10px;background:var(--surface);display:flex;flex-direction:column;gap:10px;border:1px solid var(--line)}
+  .pers .n{font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .grp .gl{font-size:13.5px;font-weight:600;margin-bottom:6px}
+  .grp .gl small{color:var(--muted);font-weight:500}
+  .grp .checks{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+  .grp .counts{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+  .tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-weight:700;font-size:17px}
+  .recap{font-size:14px;line-height:1.55}
+  .err{color:var(--danger);font-size:13px;font-weight:600}
+  .invalid input,.invalid textarea,.invalid select{border-color:var(--danger)!important}
+  .fc .send{margin-top:20px;width:100%;min-height:50px;font-size:16px}
+  .fc .foot{margin-top:22px;text-align:center;color:var(--muted);font-size:13px}
+  .done{text-align:center;padding:34px 22px}
+  .done .big{font-family:var(--f-display);font-size:23px;font-weight:700;margin-bottom:8px}
+</style>
+</head>
+<body>
+<main class="fc" id="fc"><div class="muted" style="padding:40px 0;text-align:center">…</div></main>
+<script type="module" src="js/petitdej.js"></script>
+</body>
+</html>

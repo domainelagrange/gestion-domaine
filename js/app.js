@@ -12,6 +12,7 @@ const TABS = [
   { id: "dayspa", label: "Day Spa", roles: ["gestion"], icon: I('<path d="M12 21c-4-2.5-7-6-7-10a7 7 0 0 1 14 0c0 4-3 7.5-7 10z"/><path d="M12 8v6M9 11h6"/>'), load: () => import("./tabs/dayspa.js") },
   { id: "ca", label: "Chiffre d'affaires", roles: ["gestion", "comptable"], icon: I('<path d="M3 20h18"/><rect x="5" y="11" width="3" height="7"/><rect x="10.5" y="7" width="3" height="11"/><rect x="16" y="4" width="3" height="14"/>'), load: () => import("./tabs/ca.js") },
   { id: "contrats", label: "Contrats", roles: ["gestion"], icon: I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'), load: () => import("./tabs/contrats.js") },
+  { id: "petitdej", label: "Petits-déjeuners", roles: ["gestion"], icon: I('<path d="M4 10h13v4a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c-1 1.2 1 2 0 3.5M12 3c-1 1.2 1 2 0 3.5"/>'), load: () => import("./tabs/petitdej.js") },
   { id: "equipe", label: "Équipe & réglages", roles: ["gestion"], icon: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.8 3 2.6 3.5 5.2"/>'), load: () => import("./tabs/equipe.js") }
 ];
 
