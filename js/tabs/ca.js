@@ -5,6 +5,7 @@ import { presencesTaxe, caPeriode, calc, carteInfo, indexPaiements, parCanal, r2
 import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
+import { COL_FC, ficheDe, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
 export { caParMois };
 
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
@@ -45,7 +46,8 @@ export default {
     el.addEventListener("drop", e => { if (st.vue !== "import") return; e.preventDefault(); $("#dz")?.classList.remove("on"); lireFichiers([...e.dataTransfer.files]); });
   },
   update(cols) {
-    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons", "ca_caisse"].some(c => cols.has(c))) return;
+    majFiche(cols);
+    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons", "ca_caisse", COL_FC].some(c => cols.has(c))) return;
     if ($("#caDlg")?.open && st.editing) return; // ne pas redessiner pendant une saisie
     draw();
   }
@@ -298,7 +300,8 @@ function openFiche(id) {
       ${pays.length ? `<h3 style="margin:6px 0 0">Paiements reçus</h3><div class="tablewrap"><table class="t"><tbody>${pays.map(p => `<tr><td>${dateShort(p.date)}</td><td>${esc(p.meth)}${p.typeCarte ? ` · ${esc(p.typeCarte)}` : ""}</td><td class="muted">${esc(p.desc || "")}</td><td class="r num">${eur(p.carte || p.caisse)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>` : ""}`}
       ${gite ? `<h3 style="margin:6px 0 0">Contrat</h3><div class="chips" style="display:flex;gap:14px;flex-wrap:wrap">
-        ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>` : ""}
+        ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>
+        ${avecContrat(s) && !RO() ? `<div><button class="btn line sm" type="button" data-act="fiche" data-id="${esc(s.id)}">Fiche client, formulaire et contrat</button></div>` : ""}` : ""}
       <label class="f">Commentaire<input type="text" id="fxCom" maxlength="300" value="${v(m.comment)}"></label>
     </div>
     <div class="df">${s.m && !s.fx ? `<button class="btn ghost" type="button" data-act="resetM" style="margin-right:auto">Revenir aux valeurs de l'export</button>` : ""}<button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
@@ -370,6 +373,13 @@ function drawRemp() {
 }
 
 /* ===== Contrats (gîtes) ===== */
+/* fiche client (gîte La Grange) : état du formulaire et du contrat, ouvre la fiche */
+function ficheCell(s) {
+  if (!avecContrat(s) || s.statut !== "Confirmée") return "";
+  const f = ficheDe(ctx.store, s.id);
+  const p = f?.contratLe ? '<span class="pill ok">contrat prêt</span>' : f?.reponses ? '<span class="pill ok">réponses reçues</span>' : f?.envoyeLe ? '<span class="pill wait">en attente du client</span>' : "";
+  return `<button class="btn line sm" data-act="fiche" data-id="${esc(s.id)}">Ouvrir</button> ${p}`;
+}
 function drawContrats() {
   const t = todayS(), gites = P.ents.filter(e => e.gite && (e.id === "grange" || sejours().some(s => s.ent === e.id))).map(e => e.id);
   let L = sejours().filter(s => gites.includes(s.ent) && !s.ical && !s.fx && s.arr && s.arr >= (P.debutEviivo || "") && (s.statut === "Confirmée" || s.statut === "Annulée"));
@@ -392,9 +402,9 @@ function drawContrats() {
       <div class="kpi"><span class="l">À traiter</span><span class="v num">${urg.length}</span><span class="s">${urg.length ? "contrat à envoyer (moins de 3 semaines) ou à faire signer (moins d'une semaine)" : "rien d'urgent"}</span></div></div>` : ""}
     <div class="toolbar" style="margin:14px 0 12px"><div class="seg">${[["avenir", "À venir"], ["afaire", "Pas terminées"], ["tout", "Toutes"]].map(([k, l]) => `<button data-act="ctFiltre" data-k="${k}" aria-pressed="${k === st.ctFiltre}">${l}</button>`).join("")}</div>
       <span class="muted small"><span class="pill wait">orange</span> contrat pas envoyé à moins de 3 semaines · <span class="pill bad">rouge</span> pas signé à moins d'une semaine</span></div>
-    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th style="text-align:center">Formulaire</th><th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
+    ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Arrivée</th><th>Départ</th>${gites.length > 1 ? "<th>Gîte</th>" : ""}<th>Client</th><th class="r">Pers.</th><th>Canal</th><th style="text-align:center">Formulaire</th>${RO() ? "" : "<th>Fiche client</th>"}<th style="text-align:center">Contrat envoyé</th><th style="text-align:center">Contrat signé</th><th style="text-align:center">Remerciements</th><th>Commentaire</th></tr></thead><tbody>
       ${L.map(s => { const a = alerte(s), nx = next && s.id === next.id; return `<tr style="${s.statut !== "Confirmée" ? "opacity:.5;text-decoration:line-through" : ""}${a === "bad" ? ";background:var(--danger-soft)" : a === "wait" ? ";background:var(--warn-soft)" : nx ? ";background:var(--ok-soft)" : ""}">
-        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td>${box(s, "form")}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
+        <td>${dateShort(s.arr)}</td><td>${dateShort(s.dep)}</td>${gites.length > 1 ? `<td>${esc(entNom(s.ent))}</td>` : ""}<td class="click" data-act="open" data-id="${esc(s.id)}" style="cursor:pointer;text-decoration:underline dotted">${esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal)}</td>${box(s, "form")}${RO() ? "" : `<td>${ficheCell(s)}</td>`}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted" style="max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="card empty">Aucune réservation dans cette liste.</div>`}`;
 }
 
@@ -734,6 +744,7 @@ async function onClick(e) {
     case "ctFiltre": st.ctFiltre = b.dataset.k; draw(); break;
     case "sort": st.sort = st.sort[0] === b.dataset.k ? [b.dataset.k, -st.sort[1]] : [b.dataset.k, b.dataset.k === "arr" ? 1 : -1]; draw(); break;
     case "open": openFiche(b.dataset.id); break;
+    case "fiche": if (!RO()) { if ($("#caDlg").open) $("#caDlg").close(); ouvrirFiche(ctx, b.dataset.id); } break;
     case "taxeOpen": openTaxe(); break;
     case "perOpen": openPeriode(); break;
     case "close": $("#caDlg").close(); break;

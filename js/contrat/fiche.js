@@ -1,0 +1,197 @@
+/* Fiche client d'une réservation du gîte La Grange :
+   lien du formulaire à envoyer au client (FR / DE / EN), ses réponses condensées, et le contrat de location rempli automatiquement (PDF).
+   Collection « fiches_client », id « fc-<N° eviivo> » :
+   { sejour, token, lang, envoyeLe, reponses, recuLe, contrat: { champs corrigés à la main }, contratLe } */
+import { $, esc, dateShort, toast } from "../util.js";
+import { settings } from "../settings.js";
+import { calc, r2, parseNum } from "../ca/calc.js";
+import { COL_SEJ, params } from "../ca/data.js";
+import { LANGS, PEIGNOIRS, CHAUSSONS, BEBE, ANIMAUX_TYPES, ANIMAUX_MAT, PETITDEJ, mailFormulaire } from "./questions.js";
+import { contratPDF, nomFichierContrat, prixContrat, personnesTxt, m2 } from "./pdf.js";
+
+export const COL_FC = "fiches_client";
+export const ficheId = sejId => "fc-" + sejId;
+export const ficheDe = (store, sejId) => store.get(COL_FC, ficheId(sejId));
+/* uniquement le gîte La Grange pour l'instant (pas de contrat pour les chambres d'hôtes) */
+export const avecContrat = s => s?.ent === "grange";
+
+const jeton = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); };
+export const lienFormulaire = (token, l) => new URL(`formulaire.html?t=${token}${l && l !== "fr" ? "&l=" + l : ""}`, location.href.split("#")[0]).href;
+
+const age = (naiss, ref) => {
+  if (!naiss || !ref) return null;
+  const [y, m, d] = naiss.split("-").map(Number), [Y, M, D] = ref.split("-").map(Number);
+  return Y - y - (M < m || (M === m && D < d) ? 1 : 0);
+};
+/* adultes / enfants (moins de 18 ans à l'arrivée) d'après les dates de naissance données par le client */
+export function compteAges(rep, arr) {
+  if (!rep?.naissance) return null;
+  const all = [rep.naissance, ...(rep.hotes || []).map(h => h?.naissance)].filter(Boolean);
+  if (all.length < (+rep.nb || 1)) return null;
+  const enf = all.filter(n => (age(n, arr) ?? 99) < 18).length;
+  return { ad: all.length - enf, enf };
+}
+
+/* valeurs du contrat : corrections à la main > réponses du client > réservation */
+export function donneesContrat(store, s, f = ficheDe(store, s.id)) {
+  const rep = f?.reponses || {}, ov = f?.contrat || {}, P = params(store), c = calc(s, P);
+  const ages = compteAges(rep, s.arr);
+  const pick = (k, ...alts) => ov[k] != null && ov[k] !== "" ? ov[k] : alts.find(v => v != null && v !== "") ?? "";
+  return {
+    nom: pick("nom", rep.nom, s.client), adresse: pick("adresse", rep.adresse), tel: pick("tel", rep.tel), email: pick("email", rep.email),
+    arr: s.arr, dep: s.dep, hArr: pick("hArr", "17h"), hDep: pick("hDep", "10h"),
+    ad: +pick("ad", ages?.ad, s.m?.ad ?? s.ad) || 0, enf: +pick("enf", ages?.enf, s.m?.enf ?? s.enf) || 0,
+    ttc: +pick("ttc", r2(c.montant - c.taxe)) || 0, tva: P.tva ?? 0.1,
+    _auto: { ttc: r2(c.montant - c.taxe), taxe: c.taxe, montant: c.montant, ages }
+  };
+}
+
+let ctx, sejId, dlg;
+export function ouvrirFiche(c, id) {
+  ctx = c; sejId = id;
+  dlg = $("#fcDlg");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "fcDlg"; dlg.style.maxWidth = "min(860px,calc(100vw - 24px))"; document.body.appendChild(dlg); dlg.addEventListener("click", onClick); dlg.addEventListener("input", onInput); }
+  dessiner();
+  if (!dlg.open) dlg.showModal();
+}
+/* rafraîchit la fiche ouverte si les réponses du client arrivent pendant qu'elle est affichée */
+export function majFiche(cols) {
+  if (!dlg?.open || !cols || !(cols.has("*") || cols.has(COL_FC))) return;
+  if (dlg.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
+  dessiner();
+}
+
+const lab = (rows, k) => rows.find(r => r[0] === k)?.[1] || k;
+function reponsesHTML(s, rep) {
+  const L = [];
+  const kv = (k, v) => v ? L.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`) : null;
+  const ag = n => { const a = age(n, s.arr); return n ? `${dateShort(n)}${a != null ? ` <span class="muted">(${a} ans)</span>` : ""}` : ""; };
+  kv("Signataire", `<b>${esc(rep.nom)}</b> · né(e) le ${ag(rep.naissance)}`);
+  kv("Adresse", esc(rep.adresse).replace(/\n/g, "<br>"));
+  kv("Contact", `${esc(rep.tel)} · <a href="mailto:${esc(rep.email)}">${esc(rep.email)}</a>`);
+  kv("Personnes", `${esc(rep.nb)} au total${(rep.hotes || []).length ? "<br>" + rep.hotes.map((h, i) => `${i + 2}. ${esc(h?.nom)} · ${ag(h?.naissance)}`).join("<br>") : ""}`);
+  const cnt = (rows, o) => Object.entries(o || {}).filter(([, n]) => +n).map(([k, n]) => `${n} × ${esc(lab(rows, k))}`).join(", ");
+  kv("Peignoirs", cnt(PEIGNOIRS, rep.peignoirs) || '<span class="muted">aucun</span>');
+  kv("Chaussons", cnt(CHAUSSONS, rep.chaussons) || '<span class="muted">aucun</span>');
+  kv("Puériculture", rep.bebe === "oui" ? (rep.bebeMat || []).map(k => esc(lab(BEBE, k))).join(", ") || "enfant en bas âge, pas de matériel demandé" : '<span class="muted">non</span>');
+  kv("Animaux", rep.animaux === "oui" ? `${esc(rep.animNb)} · ${(rep.animTypes || []).map(k => k === "autre" ? esc(rep.animAutre || "autre") : esc(lab(ANIMAUX_TYPES, k))).join(", ")}${(rep.animMat || []).length ? "<br>Matériel : " + rep.animMat.map(k => esc(lab(ANIMAUX_MAT, k))).join(", ") : ""}` : '<span class="muted">non</span>');
+  kv("Événement", rep.event === "oui" ? `<b>${esc(rep.eventQuoi)}</b>${rep.eventDem ? "<br>Demande : " + esc(rep.eventDem) : ""}` : '<span class="muted">non</span>');
+  kv("Remarques", rep.remarques ? esc(rep.remarques).replace(/\n/g, "<br>") : "");
+  kv("Petit-déjeuner", rep.pdj ? esc({ oui: "Oui, à recontacter pour le choix des formules", non: "Non", deja: "Déjà réservé à la réservation" }[rep.pdj] || rep.pdj) : "");
+  return `<dl class="kv">${L.join("")}</dl>`;
+}
+
+function dessiner() {
+  const s = ctx.store.get(COL_SEJ, sejId); if (!s) { dlg.close(); return; }
+  const f = ficheDe(ctx.store, sejId) || {}, rep = f.reponses, d = donneesContrat(ctx.store, s, f), lang = f.lang || "fr";
+  const pr = prixContrat(d.ttc, d.tva), v = x => esc(x ?? "");
+  const etat = rep ? `<span class="pill ok">reçu le ${dateShort(f.recuLe?.slice(0, 10))} à ${esc(f.recuLe?.slice(11, 16))}</span>`
+    : f.envoyeLe ? `<span class="pill wait">envoyé le ${dateShort(f.envoyeLe)}, pas encore rempli</span>` : `<span class="pill off">pas encore envoyé</span>`;
+  const auto = d._auto;
+  dlg.innerHTML = `<div class="dh"><h2>Fiche client · ${esc(s.client)} <span class="muted small" style="font-weight:500">${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
+  <div class="db form" style="max-height:76vh">
+    <h3>Formulaire client ${etat}</h3>
+    <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="seg">${LANGS.map(([k, n]) => `<button type="button" data-a="lang" data-k="${k}" aria-pressed="${k === lang}">${n}</button>`).join("")}</div>
+      <button class="btn" type="button" data-a="mail">Envoyer le lien par e-mail</button>
+      <button class="btn ghost" type="button" data-a="copy">Copier le lien</button>
+      <button class="btn line" type="button" data-a="voir">Ouvrir le formulaire</button>
+    </div>
+    <p class="muted small" style="margin:0">Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Il peut corriger ses réponses avec le même lien jusqu'à son arrivée. Ses réponses arrivent ici toutes seules.</p>
+    ${rep ? `<h3 style="margin-top:8px">Réponses du client</h3><div class="card" style="padding:14px 16px">${reponsesHTML(s, rep)}</div>` : ""}
+    <h3 style="margin-top:8px">Contrat de location ${f.contratLe ? `<span class="pill ok">PDF créé le ${dateShort(f.contratLe)}</span>` : ""}</h3>
+    <p class="muted small" style="margin:0">Rempli à partir des réponses du client et de la réservation. Corrigez une case si besoin : la correction est gardée sur la fiche.</p>
+    <div class="grid2">
+      <label class="f">Nom du locataire<input type="text" data-c="nom" value="${v(d.nom)}" maxlength="120"></label>
+      <label class="f">Téléphone<input type="text" data-c="tel" value="${v(d.tel)}" maxlength="40"></label>
+    </div>
+    <label class="f">Adresse<input type="text" data-c="adresse" value="${v(String(d.adresse || "").replace(/\s*\n\s*/g, ", "))}" maxlength="300"></label>
+    <label class="f">Courriel<input type="email" data-c="email" value="${v(d.email)}" maxlength="120"></label>
+    <div class="grid3">
+      <label class="f">Adultes<input type="number" min="1" max="8" data-c="ad" value="${v(d.ad)}"></label>
+      <label class="f">Enfants<input type="number" min="0" max="8" data-c="enf" value="${v(d.enf)}"></label>
+      <label class="f">Prix TTC hors taxe de séjour<input type="text" inputmode="decimal" data-c="ttc" value="${v(m2(d.ttc))}"></label>
+      <label class="f">Arrivée à partir de<input type="text" data-c="hArr" value="${v(d.hArr)}" maxlength="10"></label>
+      <label class="f">Départ avant<input type="text" data-c="hDep" value="${v(d.hDep)}" maxlength="10"></label>
+    </div>
+    <div class="card" style="background:var(--sunk);padding:12px 14px" id="fcRes">${resume(d, pr, auto)}</div>
+  </div>
+  <div class="df"><button class="btn ghost" type="button" data-a="close" style="margin-right:auto">Fermer</button>
+    <button class="btn ghost" type="button" data-a="save">Enregistrer les corrections</button>
+    <button class="btn" type="button" data-a="pdf">Télécharger le contrat (PDF)</button></div>`;
+}
+function resume(d, pr, auto) {
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline">
+    <span>Du ${dateShort(d.arr)} à partir de ${esc(d.hArr)} au ${dateShort(d.dep)} avant ${esc(d.hDep)}, pour ${esc(personnesTxt(d.ad, d.enf))}</span>
+    <span class="num"><b>${m2(pr.ht)} € HT + ${m2(pr.tva)} € TVA ${Math.round(pr.taux * 100)} % = ${m2(pr.ttc)} € TTC</b></span>
+    <span class="muted small" style="flex-basis:100%">Réservation eviivo : ${m2(auto.montant)} € dont ${m2(auto.taxe)} € de taxe de séjour, soit ${m2(auto.ttc)} € TTC hors taxe.${auto.ages ? ` D'après les dates de naissance : ${esc(personnesTxt(auto.ages.ad, auto.ages.enf))}.` : ""}</span></div>`;
+}
+
+/* lecture des cases du contrat ; on ne garde que ce qui diffère du calcul automatique */
+function lireContrat(s) {
+  const f = ficheDe(ctx.store, sejId) || {};
+  const base = donneesContrat(ctx.store, s, { ...f, contrat: {} });
+  const out = {};
+  dlg.querySelectorAll("[data-c]").forEach(i => {
+    const k = i.dataset.c; let val = i.value.trim();
+    if (k === "ttc") { const x = parseNum(val); val = x == null ? "" : r2(x); }
+    if (k === "ad" || k === "enf") val = val === "" ? "" : +val;
+    if (val !== "" && String(val) !== String(base[k])) out[k] = val;
+  });
+  return out;
+}
+async function enregistrer(extra = {}) {
+  const s = ctx.store.get(COL_SEJ, sejId), f = ficheDe(ctx.store, sejId) || { sejour: sejId };
+  const data = { ...f, sejour: sejId, ...extra }; delete data.id; delete data.owner;
+  if (dlg.querySelector("[data-c]")) { const c = lireContrat(s); if (Object.keys(c).length) data.contrat = c; else delete data.contrat; }
+  await ctx.store.put(COL_FC, ficheId(sejId), data);
+  return data;
+}
+async function assurerJeton() {
+  const f = ficheDe(ctx.store, sejId);
+  if (f?.token) return f;
+  return enregistrer({ token: jeton(), lang: f?.lang || "fr" });
+}
+function onInput(e) {
+  if (!e.target.dataset.c) return;
+  const s = ctx.store.get(COL_SEJ, sejId), f = ficheDe(ctx.store, sejId) || {};
+  const d = donneesContrat(ctx.store, s, { ...f, contrat: lireContrat(s) });
+  $("#fcRes").innerHTML = resume(d, prixContrat(d.ttc, d.tva), d._auto);
+}
+async function onClick(e) {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const s = ctx.store.get(COL_SEJ, sejId);
+  try {
+    switch (b.dataset.a) {
+      case "close": dlg.close(); break;
+      case "lang": await enregistrer({ lang: b.dataset.k }); dessiner(); break;
+      case "copy": {
+        const f = await assurerJeton(), url = lienFormulaire(f.token, f.lang);
+        try { await navigator.clipboard.writeText(url); toast("Lien copié"); } catch { prompt("Lien du formulaire :", url); }
+        dessiner(); break;
+      }
+      case "voir": { const f = await assurerJeton(); window.open(lienFormulaire(f.token, f.lang), "_blank", "noopener"); dessiner(); break; }
+      case "mail": {
+        const f = await assurerJeton(), l = f.lang || "fr", rep = f.reponses || {};
+        const M = mailFormulaire(l, { prenomNom: rep.nom || s.client, arr: s.arr, dep: s.dep, lien: lienFormulaire(f.token, l) });
+        const g = settings().dayspa.gmail, enc = encodeURIComponent;
+        window.open(`https://mail.google.com/mail/?view=cm&fs=1${g ? "&authuser=" + enc(g) : ""}&to=${enc(rep.email || "")}&su=${enc(M.su)}&body=${enc(M.body)}`, "_blank", "noopener");
+        await enregistrer({ envoyeLe: new Date().toISOString().slice(0, 10) });
+        if (!s.ct?.form) { const data = { ...s, ct: { ...(s.ct || {}), form: true } }; delete data.id; delete data.owner; await ctx.store.put(COL_SEJ, s.id, data); }
+        toast("Gmail ouvert avec le mail et le lien : ajoutez l'adresse du client si besoin, puis envoyez.");
+        dessiner(); break;
+      }
+      case "save": await enregistrer(); toast("Fiche client enregistrée"); dessiner(); break;
+      case "pdf": {
+        b.disabled = true; b.textContent = "Création du PDF…";
+        const f = await enregistrer({ contratLe: new Date().toISOString().slice(0, 10) });
+        const d = donneesContrat(ctx.store, s, f);
+        if (!d.nom || !d.adresse) toast("Attention : nom ou adresse du locataire manquant dans le contrat.");
+        const doc = await contratPDF(d);
+        doc.save(nomFichierContrat(d));
+        toast("Contrat téléchargé (dossier Téléchargements) : à envoyer par DocuSign.");
+        dessiner(); break;
+      }
+    }
+  } catch (err) { console.error(err); toast("Erreur : " + err.message); b.disabled = false; }
+}
