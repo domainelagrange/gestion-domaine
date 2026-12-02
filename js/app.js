@@ -2,6 +2,7 @@
    Ajouter un onglet = ajouter une ligne dans TABS et un fichier dans js/tabs/. */
 import { store } from "./store.js";
 import { $, esc, toast } from "./util.js";
+import { lock } from "./lock.js";
 
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const TABS = [
@@ -49,7 +50,7 @@ function drawFoot() {
     <span><span class="dotlive ${live ? "" : "dotlocal"}"></span>${live ? "Synchronisé" : "Mode local (ce PC)"}</span>
     ${store.shared ? `<span>${esc(store.user.name || store.user.email)}</span>` : ""}
     <button id="installBtn" ${installEvt ? "" : "hidden"}>Installer l'appli sur ce PC</button>
-    ${store.shared ? `<button id="logoutBtn">Se déconnecter</button>` : ""}`;
+    ${store.shared ? `<button id="lockBtn">Verrouiller / mon code</button><button id="logoutBtn">Se déconnecter</button>` : ""}`;
 }
 
 /* ---------- écrans de connexion ---------- */
@@ -108,11 +109,20 @@ async function boot() {
   }
   if (state === "login") return loginScreen();
   if (state === "pending") return pendingScreen();
+  if (store.shared) {
+    await lock.start(store.user, () => store.signOut());
+    const lb = document.createElement("button");
+    lb.className = "lock-phone"; lb.title = lb.ariaLabel = "Verrouillage et code";
+    lb.innerHTML = I('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>');
+    lb.onclick = () => lock.settings(() => store.signOut());
+    $("#side").appendChild(lb);
+  }
 
   drawFoot();
   $("#nav").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) go(b.dataset.tab); });
   $("#sideFoot").addEventListener("click", async e => {
     if (e.target.id === "logoutBtn") store.signOut();
+    if (e.target.id === "lockBtn") lock.settings(() => store.signOut());
     if (e.target.id === "installBtn" && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; drawFoot(); }
   });
   window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== current) go(id); });
