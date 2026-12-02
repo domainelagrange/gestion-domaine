@@ -138,24 +138,25 @@ const MAILS = {
 export function nomDeFamille(nom) {
   const parts = String(nom || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "";
-  const maj = w => w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase();
+  const maj = w => w === w.toUpperCase() && w !== w.toLowerCase();
   const n = parts.some(w => !maj(w)) && parts.some(maj) ? parts.filter(maj).join(" ") : parts[parts.length - 1];
   return n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase()) : n;
 }
 /* « Bonjour Monsieur Breyne, » ; sans civilité connue : formule neutre */
-export function salutation(l, civ, nom) {
-  const n = String(nom || "").trim();
+/* civilité inconnue : prénom et nom, comme avant (« Bonjour Pascal Breyne, ») */
+export function salutation(l, civ, nom, prenom = "") {
+  const n = String(nom || "").trim(), pn = [String(prenom || "").trim(), n].filter(Boolean).join(" ");
   const S = {
-    fr: { m: `Bonjour Monsieur ${n}`, f: `Bonjour Madame ${n}`, x: "Madame, Monsieur" },
-    de: { m: `Sehr geehrter Herr ${n}`, f: `Sehr geehrte Frau ${n}`, x: "Sehr geehrte Damen und Herren" },
-    en: { m: `Dear Mr ${n}`, f: `Dear Ms ${n}`, x: "Dear Sir or Madam" }
+    fr: { m: `Bonjour Monsieur ${n}`, f: `Bonjour Madame ${n}`, x: `Bonjour ${pn}`, v: "Madame, Monsieur" },
+    de: { m: `Sehr geehrter Herr ${n}`, f: `Sehr geehrte Frau ${n}`, x: `Guten Tag ${pn}`, v: "Sehr geehrte Damen und Herren" },
+    en: { m: `Dear Mr ${n}`, f: `Dear Ms ${n}`, x: `Dear ${pn}`, v: "Dear Sir or Madam" }
   }[l] || {};
-  return ((n && S[civ]) || S.x || "Bonjour") + ",";
+  return (!n ? S.v : S[civ] || S.x) + ",";
 }
-export function mailFormulaire(l, { civ, nom, arr, dep, lien, logo }) {
+export function mailFormulaire(l, { civ, nom, prenom, arr, dep, lien, logo }) {
   const M = MAILS[l] || MAILS.fr, d = s => s ? s.split("-").reverse().join("/") : "";
   const e = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const salut = salutation(l, civ, nom), dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
+  const salut = salutation(l, civ, nom, prenom), dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
   const txt = [salut, "", ...M.intro, "", `La Grange · ${dates}`, "", `${M.bouton} : ${lien}`, M.duree, "", M.suite, "", M.fin, M.sign].join("\n");
   const B = "#a16c40", G = "Georgia,'Times New Roman',serif", LINE = "#e8d8c9";
   const P = (x, st = "") => `<p style="margin:0 0 14px;${st}">${x}</p>`;

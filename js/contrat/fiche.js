@@ -7,6 +7,7 @@ import { settings } from "../settings.js";
 import { calc, r2, parseNum } from "../ca/calc.js";
 import { COL_SEJ, params } from "../ca/data.js";
 import { LANGS, PEIGNOIRS, CHAUSSONS, BEBE, ANIMAUX_TYPES, ANIMAUX_MAT, PETITDEJ, mailFormulaire, nomDeFamille, salutation } from "./questions.js";
+import { civiliteDuPrenom, prenomDe } from "./prenoms.js";
 import { contratPDF, nomFichierContrat, prixContrat, personnesTxt, m2 } from "./pdf.js";
 
 export const COL_FC = "fiches_client";
@@ -117,9 +118,9 @@ function dessiner() {
     </div>
     <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <span class="muted small">Salutation du mail</span>
-      <select data-s="civ" aria-label="Civilité" style="width:auto;flex:0 0 auto"><option value="" ${!sal.civ ? "selected" : ""}>Madame, Monsieur (neutre)</option><option value="f" ${sal.civ === "f" ? "selected" : ""}>Madame</option><option value="m" ${sal.civ === "m" ? "selected" : ""}>Monsieur</option></select>
+      <select data-s="civ" aria-label="Civilité" style="width:auto;flex:0 0 auto">${[["auto", `Automatique (${{ f: "Madame", m: "Monsieur" }[sal.auto] || "prénom inconnu"})`], ["f", "Madame"], ["m", "Monsieur"], ["x", "Sans civilité (prénom et nom)"]].map(([k, n]) => `<option value="${k}" ${sal.choix === k ? "selected" : ""}>${n}</option>`).join("")}</select>
       <input type="text" data-s="nomSalut" value="${v(sal.nom)}" maxlength="60" aria-label="Nom de famille" placeholder="Nom de famille" style="width:200px;flex:0 0 auto">
-      <span class="muted small">→ « ${esc(salutation(lang, sal.civ, sal.nom))} »</span>
+      <span class="muted small">→ « ${esc(salutation(lang, sal.civ, sal.nom, sal.prenom))} »</span>
     </div>
     <div id="fcMail" hidden style="padding:12px;background:#f4eeea;border-radius:10px;color:#222"></div>
     <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme (avec un bouton vers le formulaire) et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client remplit le formulaire sans compte, dans la langue choisie (il peut en changer en haut de la page). Ses réponses arrivent ici toutes seules. Il ne peut répondre qu'une fois : en cas d'erreur, il est invité à nous écrire à contact@la-grange.alsace.</p>
@@ -182,8 +183,10 @@ async function assurerJeton() {
 }
 /* civilité et nom de la salutation : choix fait sur la fiche, sinon la réponse du client, sinon deviné du nom */
 function salutDe(s, f = {}) {
-  const rep = f.reponses || {};
-  return { civ: f.civ ?? rep.civ ?? "", nom: f.nomSalut ?? nomDeFamille(rep.nom || s.client) };
+  const rep = f.reponses || {}, nomComplet = rep.nom || s.client;
+  const auto = rep.civ || civiliteDuPrenom(nomComplet);
+  const civ = f.civ === "f" || f.civ === "m" ? f.civ : f.civ === "x" ? "" : auto;
+  return { choix: ["f", "m", "x"].includes(f.civ) ? f.civ : "auto", auto, civ, nom: f.nomSalut || nomDeFamille(nomComplet), prenom: prenomDe(nomComplet) };
 }
 async function onChange(e) {
   const k = e.target.dataset.s; if (!k) return;
