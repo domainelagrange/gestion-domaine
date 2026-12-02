@@ -11,9 +11,11 @@ const ETAPES = [
   ["merci_a", "wait", "remerciements à envoyer"], ["fini", "ok", "✓ tout est fait"]
 ];
 /* étape où en est la réservation : ce qu'il reste à faire, ou une coche verte quand tout est fait */
+/* « formulaire envoyé » : coché automatiquement par « Envoyer le lien par e-mail », décochable (ct.form = false) */
+export const formEnvoye = (s, f) => s.ct?.form ?? !!f?.envoyeLe;
 export function etapeDe(store, s) {
   const ct = s.ct || {}, f = avecContrat(s) ? ficheDe(store, s.id) : null, t = todayS();
-  const k = ct.merci ? "fini" : s.dep <= t ? "merci_a" : ct.signe ? "signe" : ct.envoye ? "env" : f?.contratLe ? "pret" : f?.reponses ? "rep" : (ct.form || f?.envoyeLe) ? "form_e" : "form_a";
+  const k = ct.merci ? "fini" : s.dep <= t ? "merci_a" : ct.signe ? "signe" : ct.envoye ? "env" : f?.contratLe ? "pret" : f?.reponses ? "rep" : formEnvoye(s, f) ? "form_e" : "form_a";
   const i = ETAPES.findIndex(e => e[0] === k);
   return { k, i, cls: ETAPES[i][1], txt: ETAPES[i][2] };
 }
@@ -81,7 +83,7 @@ function draw() {
   const canaux = [...new Set(all.map(s => s.canal || "(sans canal)"))].sort((a, b) => a.localeCompare(b, "fr"));
   const nbF = [F.du || F.au, F.canal, F.etape].filter(Boolean).length;
   const th = (k, l, r) => `<th class="${r ? "r " : ""}sortable" data-act="sort" data-k="${k}">${l}${st.sort[0] === k ? ` <span class="arr">${st.sort[1] > 0 ? "▲" : "▼"}</span>` : ""}</th>`;
-  const box = (s, k) => `<td class="c"><input type="checkbox" data-act="ct" data-id="${esc(s.id)}" data-k="${k}" ${s.ct?.[k] ? "checked" : ""} aria-label="${k}" ${s.statut !== "Confirmée" ? "disabled" : ""}></td>`;
+  const box = (s, k) => `<td class="c"><input type="checkbox" data-act="ct" data-id="${esc(s.id)}" data-k="${k}" ${(k === "form" ? formEnvoye(s, ficheDe(ctx.store, s.id)) : s.ct?.[k]) ? "checked" : ""} aria-label="${k}" ${s.statut !== "Confirmée" ? "disabled" : ""}></td>`;
   $("#ctV").innerHTML = `
     ${!all.length ? `<div class="card empty">Aucune réservation pour ${esc(ent?.nom || "")} pour l'instant${ent?.ouverture > t ? ` (ouverture prévue le ${dateShort(ent.ouverture)})` : ""}. Elles apparaîtront ici après un import eviivo.${auto ? "" : " Le formulaire client et le contrat automatique viendront quand le contrat de ce gîte sera prêt."}</div>` : `
     ${next ? `<div class="kpis"><div class="kpi" style="border-color:var(--ok)"><span class="l">Prochaine arrivée</span><span class="v">${esc(next.client)}</span><span class="s">${dateShort(next.arr)} → ${dateShort(next.dep)} · ${pers(next)} pers. · ${esc(next.canal || "")} · ${esc(next._e.txt)}</span></div>
@@ -125,7 +127,7 @@ async function onChange(e) {
   if (fk) { st.f = { ...st.f, [fk]: t.value }; draw(); return; }
   if (t.dataset.act === "ct") {
     const s = ctx.store.get(COL_SEJ, t.dataset.id); if (!s) return;
-    const ct = { ...(s.ct || {}) }; if (t.checked) ct[t.dataset.k] = true; else delete ct[t.dataset.k];
+    const ct = { ...(s.ct || {}) }; if (t.checked) ct[t.dataset.k] = true; else if (t.dataset.k === "form") ct.form = false; else delete ct[t.dataset.k];
     const data = { ...s, ct }; delete data.id; delete data.owner;
     try { await ctx.store.put(COL_SEJ, s.id, data); } catch (err) { toast("Erreur : " + err.message); }
   }
