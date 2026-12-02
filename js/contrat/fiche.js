@@ -23,15 +23,17 @@ const age = (naiss, ref) => {
   const [y, m, d] = naiss.split("-").map(Number), [Y, M, D] = ref.split("-").map(Number);
   return Y - y - (M < m || (M === m && D < d) ? 1 : 0);
 };
-/* adultes / enfants (moins de 18 ans à l'arrivée) d'après les dates de naissance données par le client */
+/* adultes / enfants (2 à 17 ans à l'arrivée) / bébés (moins de 2 ans) d'après les dates de naissance données par le client */
 export function compteAges(rep, arr) {
   if (!rep?.naissance) return null;
   const all = [rep.naissance, ...(rep.hotes || []).map(h => h?.naissance)].filter(Boolean);
   if (all.length < (+rep.nb || 1)) return null;
-  const enf = all.filter(n => (age(n, arr) ?? 99) < 18).length;
-  return { ad: all.length - enf, enf };
+  const a = all.map(n => age(n, arr) ?? 99);
+  const bebe = a.filter(x => x < 2).length, enf = a.filter(x => x >= 2 && x < 18).length;
+  return { ad: all.length - enf - bebe, enf, bebe };
 }
 
+const animTypeDe = rep => rep.animaux === "oui" ? (rep.animTypes || []).map(k => k === "autre" ? (rep.animAutre || "").trim() : (ANIMAUX_TYPES.find(r => r[0] === k)?.[1] || k).toLowerCase()).filter(Boolean).join(", ") : "";
 /* valeurs du contrat : corrections à la main > réponses du client > réservation */
 export function donneesContrat(store, s, f = ficheDe(store, s.id)) {
   const rep = f?.reponses || {}, ov = f?.contrat || {}, P = params(store), c = calc(s, P);
@@ -40,7 +42,8 @@ export function donneesContrat(store, s, f = ficheDe(store, s.id)) {
   return {
     nom: pick("nom", rep.nom, s.client), adresse: pick("adresse", rep.adresse), tel: pick("tel", rep.tel), email: pick("email", rep.email),
     arr: s.arr, dep: s.dep, hArr: pick("hArr", "17h"), hDep: pick("hDep", "10h"),
-    ad: +pick("ad", ages?.ad, s.m?.ad ?? s.ad) || 0, enf: +pick("enf", ages?.enf, s.m?.enf ?? s.enf) || 0,
+    ad: +pick("ad", ages?.ad, s.m?.ad ?? s.ad) || 0, enf: +pick("enf", ages?.enf, s.m?.enf ?? s.enf) || 0, bebe: +pick("bebe", ages?.bebe, 0) || 0,
+    anim: +pick("anim", rep.animaux === "oui" ? rep.animNb : 0, 0) || 0, animType: pick("animType", animTypeDe(rep)),
     ttc: +pick("ttc", r2(c.montant - c.taxe)) || 0, tva: P.tva ?? 0.1,
     _auto: { ttc: r2(c.montant - c.taxe), taxe: c.taxe, montant: c.montant, ages }
   };
@@ -109,7 +112,10 @@ function dessiner() {
     <label class="f">Courriel<input type="email" data-c="email" value="${v(d.email)}" maxlength="120"></label>
     <div class="grid3">
       <label class="f">Adultes<input type="number" min="1" max="8" data-c="ad" value="${v(d.ad)}"></label>
-      <label class="f">Enfants<input type="number" min="0" max="8" data-c="enf" value="${v(d.enf)}"></label>
+      <label class="f">Enfants (2 à 17 ans)<input type="number" min="0" max="8" data-c="enf" value="${v(d.enf)}"></label>
+      <label class="f">Bébés (moins de 2 ans)<input type="number" min="0" max="4" data-c="bebe" value="${v(d.bebe)}"></label>
+      <label class="f">Animaux de compagnie<input type="number" min="0" max="5" data-c="anim" value="${v(d.anim)}"></label>
+      <label class="f">Type d'animal<input type="text" data-c="animType" value="${v(d.animType)}" maxlength="60" placeholder="ex. chien"></label>
       <label class="f">Prix TTC hors taxe de séjour<input type="text" inputmode="decimal" data-c="ttc" value="${v(m2(d.ttc))}"></label>
       <label class="f">Arrivée à partir de<input type="text" data-c="hArr" value="${v(d.hArr)}" maxlength="10"></label>
       <label class="f">Départ avant<input type="text" data-c="hDep" value="${v(d.hDep)}" maxlength="10"></label>
@@ -122,9 +128,9 @@ function dessiner() {
 }
 function resume(d, pr, auto) {
   return `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline">
-    <span>Du ${dateShort(d.arr)} à partir de ${esc(d.hArr)} au ${dateShort(d.dep)} avant ${esc(d.hDep)}, pour ${esc(personnesTxt(d.ad, d.enf))}</span>
+    <span>Du ${dateShort(d.arr)} à partir de ${esc(d.hArr)} au ${dateShort(d.dep)} avant ${esc(d.hDep)}, pour ${esc(personnesTxt(d))}</span>
     <span class="num"><b>${m2(pr.ht)} € HT + ${m2(pr.tva)} € TVA ${Math.round(pr.taux * 100)} % = ${m2(pr.ttc)} € TTC</b></span>
-    <span class="muted small" style="flex-basis:100%">Réservation eviivo : ${m2(auto.montant)} € dont ${m2(auto.taxe)} € de taxe de séjour, soit ${m2(auto.ttc)} € TTC hors taxe.${auto.ages ? ` D'après les dates de naissance : ${esc(personnesTxt(auto.ages.ad, auto.ages.enf))}.` : ""}</span></div>`;
+    <span class="muted small" style="flex-basis:100%">Réservation eviivo : ${m2(auto.montant)} € dont ${m2(auto.taxe)} € de taxe de séjour, soit ${m2(auto.ttc)} € TTC hors taxe.${auto.ages ? ` D'après les dates de naissance : ${esc(personnesTxt(auto.ages))}.` : ""}</span></div>`;
 }
 
 /* lecture des cases du contrat ; on ne garde que ce qui diffère du calcul automatique */
@@ -135,7 +141,7 @@ function lireContrat(s) {
   dlg.querySelectorAll("[data-c]").forEach(i => {
     const k = i.dataset.c; let val = i.value.trim();
     if (k === "ttc") { const x = parseNum(val); val = x == null ? "" : r2(x); }
-    if (k === "ad" || k === "enf") val = val === "" ? "" : +val;
+    if (["ad", "enf", "bebe", "anim"].includes(k)) val = val === "" ? "" : +val;
     if (val !== "" && String(val) !== String(base[k])) out[k] = val;
   });
   return out;
