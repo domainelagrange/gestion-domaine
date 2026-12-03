@@ -55,8 +55,10 @@ export const PANIER = [
 export const qteLib = (n, lab) => +n > 1 ? `${n} × ${lab.replace(/^1 /, "")}` : lab;
 export const itemPanier = (g, k) => PANIER.find(x => x.id === g)?.items.find(i => i[0] === k);
 
-/* heures proposées pour le panier */
-export const HEURES = ["07:30", "07:45", "08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00", "10:30"];
+/* heures du panier : de 8 h à 10 h ; au gîte La Grange, « avant 8 h » sur demande (heure précisée par le client, à confirmer) */
+export const HEURES = ["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00"];
+export const heureTxt = (c, l = "fr") => !c?.heure ? "" : c.heure === "avant"
+  ? `${c.heureTot || "?"} (${{ fr: "avant 8 h, sur demande", de: "vor 8 Uhr, auf Anfrage", en: "before 8 am, on request" }[l]})` : c.heure;
 
 /* quel formulaire pour quelle réservation : formules (gîte La Grange), panier (L'Onirique, chambre Jouet), sinon aucun */
 export const typePdj = s => s?.ent === "grange" ? "formules" : (s?.ent === "onirique" || (s?.ent === "inspiration" && s?.ch === "Jouet")) ? "panier" : null;
@@ -102,6 +104,9 @@ export const T = {
     ferme: "Votre séjour est terminé : la commande est fermée.",
     erreur: "L'envoi n'a pas abouti. Vérifiez votre connexion et réessayez.",
     recap: "Récapitulatif",
+    avant: "Avant 8 h (sur demande)", avantH: "Heure souhaitée", avantNote: "Avant 8 h, c'est sur demande : nous vous confirmons l'heure.",
+    aucun: "Aucun séjour en cours dans ce logement pour le moment. Ce QR code permet de commander votre petit-déjeuner pendant votre séjour.",
+    modif: "Votre commande du {d} est bien enregistrée. Vous pouvez la modifier ici pendant votre séjour.", maj: "Mettre à jour ma commande", modifier: "Modifier ma commande",
     contact: "Une question ? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   de: {
@@ -127,6 +132,9 @@ export const T = {
     ferme: "Ihr Aufenthalt ist beendet: Die Bestellung ist geschlossen.",
     erreur: "Das Senden ist fehlgeschlagen. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     recap: "Zusammenfassung",
+    avant: "Vor 8 Uhr (auf Anfrage)", avantH: "Gewünschte Uhrzeit", avantNote: "Vor 8 Uhr nur auf Anfrage: Wir bestätigen Ihnen die Uhrzeit.",
+    aucun: "Derzeit kein laufender Aufenthalt in dieser Unterkunft. Mit diesem QR-Code bestellen Sie Ihr Frühstück während Ihres Aufenthalts.",
+    modif: "Ihre Bestellung vom {d} ist gespeichert. Sie können sie hier während Ihres Aufenthalts ändern.", maj: "Bestellung aktualisieren", modifier: "Bestellung ändern",
     contact: "Fragen? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   en: {
@@ -152,6 +160,9 @@ export const T = {
     ferme: "Your stay has ended: ordering is closed.",
     erreur: "Sending failed. Please check your connection and try again.",
     recap: "Summary",
+    avant: "Before 8 am (on request)", avantH: "Preferred time", avantNote: "Before 8 am is on request: we will confirm the time with you.",
+    aucun: "There is no stay in progress in this accommodation at the moment. This QR code lets you order your breakfast during your stay.",
+    modif: "Your order of {d} has been saved. You can change it here during your stay.", maj: "Update my order", modifier: "Change my order",
     contact: "Any questions? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   }
 };

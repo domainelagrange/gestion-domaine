@@ -8,13 +8,14 @@ import { COL_SEJ } from "../ca/data.js";
 import { ficheDe, logoURI, copieMail } from "../contrat/fiche.js";
 import { nomDeFamille, salutation } from "../contrat/questions.js";
 import { civiliteDuPrenom, prenomDe } from "../contrat/prenoms.js";
-import { LANGS, FORMULES, PANIER, qteLib, typePdj, nomLogement, matins, jourDe, totalFormules, mailPdj } from "../petitdej/catalogue.js";
+import { LANGS, FORMULES, PANIER, heureTxt, qteLib, typePdj, nomLogement, matins, jourDe, totalFormules, mailPdj } from "../petitdej/catalogue.js";
 
 export const COL_PDJ = "commandes_pdj";
 const cmdId = sejId => "pdj-" + sejId;
 const cmdDe = (store, sejId) => store.get(COL_PDJ, cmdId(sejId));
 const jeton = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); };
 const lienPdj = (token, l) => new URL(`petitdej.html?t=${token}${l && l !== "fr" ? "&l=" + l : ""}`, location.href.split("#")[0]).href;
+const hTri = c => c.heure === "avant" ? c.heureTot || "07:00" : c.heure || "99";
 const maj = x => x.charAt(0).toUpperCase() + x.slice(1);
 const pers = s => (Number(s.m?.ad ?? s.ad) || 0) + (Number(s.m?.enf ?? s.enf) || 0);
 const logeCourt = s => s.ent === "grange" ? "La Grange" : s.ent === "onirique" ? "L'Onirique" : "Chambre Jouet";
@@ -32,7 +33,7 @@ export default {
   },
   update(cols) {
     if (dlg?.open && (!cols || cols.has("*") || cols.has(COL_PDJ)) && !(dlg.contains(document.activeElement) && document.activeElement.matches("input,textarea"))) dessiner();
-    if (cols && !cols.has("*") && ![COL_SEJ, COL_PDJ, "fiches_client"].some(c => cols.has(c))) return;
+    if (cols && !cols.has("*") && ![COL_SEJ, COL_PDJ, "fiches_client", "pdj_qr"].some(c => cols.has(c))) return;
     draw();
   }
 };
@@ -44,6 +45,7 @@ function sejours() {
     .sort((a, b) => a.arr.localeCompare(b.arr));
 }
 function etat(s, c) {
+  if (typePdj(s) === "panier") return c?.recuLe ? { k: "recu", h: `<span class="pill ok">commande reçue</span>` } : { k: "qr", h: `<span class="pill off">QR code dans le logement</span>` };
   if (c?.recuLe) return { k: "recu", h: `<span class="pill ok">commande reçue</span>` };
   if (c?.envoyeLe) return { k: "env", h: `<span class="pill off">lien envoyé le ${dateShort(c.envoyeLe)}</span>` };
   const rep = s.ent === "grange" ? ficheDe(ctx.store, s.id)?.reponses?.pdj : null;
@@ -58,13 +60,14 @@ function resumeCmd(s, cmd) {
     ? FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} ${f[1]}`).join(", ") || "—"
     : `${(j.p || []).filter(p => Object.keys(p || {}).length).length} panier(s)`;
   const corps = cmd.memes ? `chaque matin : ${jour(cmd.jours?.["*"])}` : M.map(d => `${dateShort(d).slice(0, 5)} : ${jour(cmd.jours?.[d])}`).join(" · ");
-  return `${esc(corps)} · ${esc(cmd.heure || "")}${type === "formules" && cmd.total ? ` · <b>${eur(cmd.total)}</b>` : ""}`;
+  return `${esc(corps)} · ${esc(heureTxt(cmd))}${type === "formules" && cmd.total ? ` · <b>${eur(cmd.total)}</b>` : ""}`;
 }
 
 function draw() {
   if (!$("#pdV")) return;
-  $("#pdTabs").innerHTML = [["resas", "Réservations"], ["prep", "À préparer"]].map(([k, l]) => `<button data-act="vue" data-k="${k}" aria-current="${k === st.vue ? "page" : "false"}">${l}</button>`).join("");
+  $("#pdTabs").innerHTML = [["resas", "Réservations"], ["prep", "À préparer"], ["qr", "QR codes"]].map(([k, l]) => `<button data-act="vue" data-k="${k}" aria-current="${k === st.vue ? "page" : "false"}">${l}</button>`).join("");
   if (st.vue === "prep") return drawPrep();
+  if (st.vue === "qr") return drawQR();
   let L = sejours();
   if (st.loge) L = L.filter(s => logeCourt(s) === st.loge);
   const apercus = `<span class="muted small">Aperçu de la page client : <a href="petitdej.html?t=apercu" target="_blank" rel="noopener">gîte</a> · <a href="petitdej.html?t=apercu-panier" target="_blank" rel="noopener">panier</a></span>`;
@@ -90,7 +93,7 @@ function drawPrep() {
   const S = sejours().map(s => ({ s, c: cmdDe(ctx.store, s.id)?.commande })).filter(x => x.c);
   const blocs = jours.map(d => {
     const items = S.filter(({ s }) => matins(s.arr, s.dep).includes(d)).map(({ s, c }) => ({ s, c, j: jourDe(c, d) })).filter(x => x.j && !x.j.off)
-      .sort((a, b) => (a.c.heure || "").localeCompare(b.c.heure || ""));
+      .sort((a, b) => hTri(a.c).localeCompare(hTri(b.c)));
     if (!items.length) return "";
     const achats = {};
     const add = (k, n) => { if (n) achats[k] = (achats[k] || 0) + n; };
@@ -107,7 +110,7 @@ function drawPrep() {
         }).join("");
       }
       const al = [c.allergies && `<span class="pill bad">allergies : ${esc(c.allergies)}</span>`, c.rem && `<span class="muted">« ${esc(c.rem)} »</span>`].filter(Boolean).join(" ");
-      return `<tr><td class="num"><b>${esc(c.heure || "?")}</b></td><td>${esc(logeCourt(s))}</td><td>${esc(s.client)}</td><td class="wrap">${typePdj(s) === "formules" ? esc(det) : det}${al ? `<div style="margin-top:4px">${al}</div>` : ""}</td></tr>`;
+      return `<tr><td class="num">${c.heure === "avant" ? `<span class="pill wait" title="Avant 8 h : sur demande, à confirmer au client">${esc(c.heureTot || "?")} à confirmer</span>` : `<b>${esc(c.heure || "?")}</b>`}</td><td>${esc(logeCourt(s))}</td><td>${esc(s.client)}</td><td class="wrap">${typePdj(s) === "formules" ? esc(det) : det}${al ? `<div style="margin-top:4px">${al}</div>` : ""}</td></tr>`;
     }).join("");
     const lib = { croissant: ["croissant", "croissants"], baguette: ["½ baguette", "½ baguettes"], painchoc: ["pain au chocolat", "pains au chocolat"] };
     const ach = Object.entries(achats).map(([k, n]) => `${n} ${lib[k][n > 1 ? 1 : 0]}`).join(" · ");
@@ -123,9 +126,63 @@ async function onClick(e) {
     case "vue": st.vue = b.dataset.k; draw(); break;
     case "loge": st.loge = b.dataset.k; draw(); break;
     case "fiche": ouvrir(b.dataset.id); break;
+    case "qrNew": case "qrCopy": case "qrOpen": case "qrPrint": actionQR(b.dataset.act, b.dataset.k).catch(err => toast("Erreur : " + err.message)); break;
   }
 }
 function onChange(e) { if (e.target.id === "pdTout") { st.tout = e.target.checked; draw(); } }
+
+/* ---------- QR codes fixes de L'Onirique et de la chambre Jouet ---------- */
+const COL_QR = "pdj_qr";
+const QRS = [["onirique", "L'Onirique", { ent: "onirique" }], ["jouet", "Chambre Jouet", { ent: "inspiration", ch: "Jouet" }]];
+const lienQR = token => new URL(`petitdej.html?q=${token}`, location.href.split("#")[0]).href;
+let qrLib = null;
+function chargerQR() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  return qrLib ||= new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = "js/vendor/qrcode.js"; sc.onload = () => ok(window.qrcode); sc.onerror = ko; document.head.appendChild(sc); });
+}
+const svgQR = (q, url, taille) => { const g = q(0, "M"); g.addData(url); g.make(); return g.createSvgTag({ cellSize: Math.max(2, Math.round(taille / (g.getModuleCount() + 8))), margin: 4, scalable: true }); };
+async function drawQR() {
+  const q = await chargerQR().catch(() => null);
+  if (st.vue !== "qr" || !$("#pdV")) return;
+  $("#pdV").innerHTML = `<p class="muted small" style="margin:0 0 12px">Imprimez l'affichette et posez-la dans le logement. Le client la scanne avec son téléphone : sa commande se rattache toute seule à la réservation en cours (import eviivo), et il peut la modifier pendant son séjour. En dehors d'un séjour, le QR code n'ouvre rien.</p>
+    <div class="grid2">${QRS.map(([id, nom]) => {
+      const r = ctx.store.get(COL_QR, id);
+      return `<div class="card" style="display:flex;flex-direction:column;gap:10px;align-items:flex-start"><h3 style="margin:0">${esc(nom)}</h3>
+        ${r?.token ? `<div style="width:180px;height:180px;background:#fff;padding:6px;border-radius:8px">${q ? svgQR(q, lienQR(r.token), 180) : "QR code indisponible"}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="qrPrint" data-k="${id}">Imprimer l'affichette</button><button class="btn ghost" data-act="qrCopy" data-k="${id}">Copier le lien</button><button class="btn line" data-act="qrOpen" data-k="${id}">Ouvrir</button></div>
+          <button class="linkbtn" data-act="qrNew" data-k="${id}">Changer de QR code (l'ancien ne marchera plus)</button>`
+        : `<button class="btn" data-act="qrNew" data-k="${id}">Créer le QR code</button>`}</div>`;
+    }).join("")}</div>
+    <p class="muted small">Aperçu de la page client : <a href="petitdej.html?q=apercu" target="_blank" rel="noopener">L'Onirique</a> · <a href="petitdej.html?q=apercu-jouet" target="_blank" rel="noopener">chambre Jouet</a></p>`;
+}
+async function actionQR(act, id) {
+  const r = ctx.store.get(COL_QR, id), nom = QRS.find(x => x[0] === id)[1];
+  if (act === "qrNew") {
+    if (r?.token && !confirm(`Changer le QR code de ${nom} ? L'affichette actuelle ne marchera plus : il faudra imprimer la nouvelle.`)) return;
+    await ctx.store.put(COL_QR, id, { token: jeton(), creeLe: todayS() }); toast("QR code créé"); return drawQR();
+  }
+  if (!r?.token) return;
+  const url = lienQR(r.token);
+  if (act === "qrOpen") return window.open(url, "_blank", "noopener");
+  if (act === "qrCopy") { try { await navigator.clipboard.writeText(url); toast("Lien copié"); } catch { prompt("Lien :", url); } return; }
+  if (act === "qrPrint") {
+    const q = await chargerQR(), w = window.open("", "_blank"); if (!w) return toast("Autorisez les fenêtres pour imprimer");
+    const logo = new URL("img/logo-domaine.jpg", location.href).href;
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Petit-déjeuner · ${esc(nom)}</title><style>
+      @page{size:A5;margin:12mm} body{font-family:Georgia,'Times New Roman',serif;color:#a16c40;text-align:center;margin:0}
+      .c{max-width:120mm;margin:0 auto;padding:6mm 0} img{width:52mm} h1{font-size:24pt;margin:6mm 0 2mm;font-weight:normal;letter-spacing:1px}
+      .l{font-size:12.5pt;line-height:1.45;margin:2.5mm 0;color:#6b4a2e} .l b{color:#a16c40} .qr{width:62mm;height:62mm;margin:5mm auto} .qr svg{width:100%;height:100%}
+      hr{border:0;border-top:1px solid #e8d8c9;width:60%;margin:4mm auto} .s{font-size:10pt;color:#8a7766}</style></head><body><div class="c">
+      <img src="${logo}" alt="Domaine La Grange"><h1>Petit-déjeuner · Frühstück · Breakfast</h1>
+      <div class="qr">${svgQR(q, url, 240)}</div>
+      <p class="l"><b>Scannez ce QR code</b> pour composer votre panier petit-déjeuner, compris dans votre séjour. Vous pouvez modifier votre commande à tout moment.</p><hr>
+      <p class="l"><b>Scannen Sie diesen QR-Code</b>, um Ihren Frühstückskorb zusammenzustellen (im Aufenthalt inbegriffen). Sie können Ihre Bestellung jederzeit ändern.</p><hr>
+      <p class="l"><b>Scan this QR code</b> to put together your breakfast basket, included in your stay. You can change your order at any time.</p>
+      <p class="s">Panier déposé à l'entrée entre 8 h et 10 h · Korb am Eingang zwischen 8 und 10 Uhr · Basket at the entrance between 8 and 10 am</p>
+      </div><script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+    w.document.close();
+  }
+}
 
 /* ---------- fiche petit-déjeuner d'une réservation ---------- */
 function ouvrir(id) {
@@ -167,16 +224,12 @@ function detailCmd(s, cmd) {
     else det = (j.p || []).map((p, i) => `<span class="muted">Personne ${i + 1} :</span> ${esc(PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => qteLib(p[g.id][it[0]], it[1]))).join(", ") || "rien")}`).join("<br>");
     return `<dt>${esc(maj(tt))}</dt><dd>${det}</dd>`;
   }).join("");
-  return `<dl class="kv">${rows}<dt>Heure du panier</dt><dd><b>${esc(cmd.heure || "")}</b></dd>
+  return `<dl class="kv">${rows}<dt>Heure du panier</dt><dd><b>${esc(heureTxt(cmd))}</b>${cmd.heure === "avant" ? ` <span class="pill wait">à confirmer au client</span>` : ""}</dd>
     ${cmd.allergies ? `<dt>Allergies</dt><dd><b>${esc(cmd.allergies)}</b></dd>` : ""}${cmd.rem ? `<dt>Petit mot</dt><dd>${esc(cmd.rem)}</dd>` : ""}
     ${type === "formules" ? `<dt>Total</dt><dd><b>${eur(totalFormules(cmd))}</b></dd>` : ""}</dl>`;
 }
-function dessiner() {
-  const s = ctx.store.get(COL_SEJ, sejId); if (!s) { dlg.close(); return; }
-  const c = cmdDe(ctx.store, sejId) || {}, lang = c.lang || ficheDe(ctx.store, sejId)?.lang || "fr", sal = salutDe(s, c), e = etat(s, c);
-  dlg.innerHTML = `<div class="dh"><h2>Petit-déjeuner · ${esc(s.client)} <span class="muted small" style="font-weight:500">${esc(nomLogement(s))} · ${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
-  <div class="db form" style="max-height:76vh">
-    <h3>Lien de commande ${e.h}</h3>
+function blocLien(s, c, lang, sal, e) {
+  return `    <h3>Lien de commande ${e.h}</h3>
     <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <div class="seg">${LANGS.map(([k, n]) => `<button type="button" data-a="lang" data-k="${k}" aria-pressed="${k === lang}">${n}</button>`).join("")}</div>
       <button class="btn" type="button" data-a="mail">Envoyer le lien par e-mail</button>
@@ -194,11 +247,18 @@ function dessiner() {
       <span class="muted small">→ « ${esc(salutation(lang, sal.civ, sal.nom, sal.prenom))} »</span>
     </div>
     <div id="pdMail" hidden style="padding:12px;background:#f4eeea;border-radius:10px;color:#222"></div>
-    <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client commande sans compte, dans la langue choisie, jusqu'à la veille de son départ, une seule fois. Pour une modification, il vous écrit : vous pouvez alors effacer sa commande pour qu'il la refasse.</p>
+    <p class="muted small" style="margin:0">« Envoyer le lien par e-mail » copie le mail mis en forme et ouvre Gmail : cliquez dans le message et faites Ctrl + V. Le client commande sans compte, dans la langue choisie, jusqu'à la veille de son départ, une seule fois. Pour une modification, il vous écrit : vous pouvez alors effacer sa commande pour qu'il la refasse.</p>`;
+}
+function dessiner() {
+  const s = ctx.store.get(COL_SEJ, sejId); if (!s) { dlg.close(); return; }
+  const c = cmdDe(ctx.store, sejId) || {}, lang = c.lang || ficheDe(ctx.store, sejId)?.lang || "fr", sal = salutDe(s, c), e = etat(s, c);
+  dlg.innerHTML = `<div class="dh"><h2>Petit-déjeuner · ${esc(s.client)} <span class="muted small" style="font-weight:500">${esc(nomLogement(s))} · ${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
+  <div class="db form" style="max-height:76vh">
+    ${typePdj(s) === "panier" ? `<h3>Commande ${e.h}</h3><p class="muted small" style="margin:0">Le client commande avec le QR code affiché dans le logement (onglet QR codes) : sa commande arrive ici toute seule, et il peut la modifier pendant son séjour.</p>` : blocLien(s, c, lang, sal, e)}
     ${c.commande ? `<h3 style="margin-top:8px">Commande reçue le ${dateShort(c.recuLe?.slice(0, 10))} à ${esc(c.recuLe?.slice(11, 16))}</h3><div class="card" style="padding:14px 16px">${detailCmd(s, c.commande)}</div>` : ""}
   </div>
   <div class="df"><button class="btn ghost" type="button" data-a="close" style="margin-right:auto">Fermer</button>
-    ${c.commande ? `<button class="btn ghost" type="button" data-a="effacer">Effacer la commande (le client pourra recommander)</button>` : ""}</div>`;
+    ${c.commande ? `<button class="btn ghost" type="button" data-a="effacer">Effacer la commande${typePdj(s) === "panier" ? "" : " (le client pourra recommander)"}</button>` : ""}</div>`;
 }
 async function onDlgChange(e) {
   const k = e.target.dataset.s; if (!k) return;
