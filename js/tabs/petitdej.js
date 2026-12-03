@@ -167,12 +167,12 @@ async function actionQR(act, id) {
   if (act === "qrCopy") { try { await navigator.clipboard.writeText(url); toast("Lien copié"); } catch { prompt("Lien :", url); } return; }
   if (act === "qrPrint") {
     const q = await chargerQR(), w = window.open("", "_blank"); if (!w) return toast("Autorisez les fenêtres pour imprimer");
-    const logo = new URL("img/logo-domaine.jpg", location.href).href;
+    const logo = await logoURI();   // logo intégré : s'affiche même dans la fenêtre d'impression
     w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Petit-déjeuner · ${esc(nom)}</title><style>
-      @page{size:A5;margin:12mm} body{font-family:Georgia,'Times New Roman',serif;color:#a16c40;text-align:center;margin:0}
-      .c{max-width:120mm;margin:0 auto;padding:6mm 0} img{width:52mm} h1{font-size:24pt;margin:6mm 0 2mm;font-weight:normal;letter-spacing:1px}
-      .l{font-size:12.5pt;line-height:1.45;margin:2.5mm 0;color:#6b4a2e} .l b{color:#a16c40} .qr{width:62mm;height:62mm;margin:5mm auto} .qr svg{width:100%;height:100%}
-      hr{border:0;border-top:1px solid #e8d8c9;width:60%;margin:4mm auto} .s{font-size:10pt;color:#8a7766}</style></head><body><div class="c">
+      @page{margin:12mm} html,body{margin:0} body{font-family:Georgia,'Times New Roman',serif;color:#a16c40;text-align:center}
+      .c{max-width:125mm;margin:0 auto;break-inside:avoid;page-break-inside:avoid} img{width:38mm;display:block;margin:0 auto} h1{font-size:18pt;margin:3mm 0 1mm;font-weight:normal;letter-spacing:.5px}
+      .l{font-size:10.5pt;line-height:1.35;margin:1.5mm 0;color:#6b4a2e} .l b{color:#a16c40} .qr{width:50mm;height:50mm;margin:3mm auto} .qr svg{width:100%;height:100%;display:block}
+      hr{border:0;border-top:1px solid #e8d8c9;width:60%;margin:2mm auto} .s{font-size:8.5pt;color:#8a7766;margin-top:3mm}</style></head><body><div class="c">
       <img src="${logo}" alt="Domaine La Grange"><h1>Petit-déjeuner · Frühstück · Breakfast</h1>
       <div class="qr">${svgQR(q, url, 240)}</div>
       <p class="l"><b>Scannez ce QR code</b> pour composer votre panier petit-déjeuner, compris dans votre séjour. Vous pouvez modifier votre commande à tout moment.</p><hr>
