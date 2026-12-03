@@ -52,14 +52,14 @@ export function donneesContrat(store, s, f = ficheDe(store, s.id)) {
 
 let ctx, sejId, dlg, LOGO = null;
 /* logo intégré au mail (comme les mails Day Spa et bons cadeaux) */
-async function logoURI() {
+export async function logoURI() {
   if (LOGO) return LOGO;
   try { const bl = await (await fetch("img/logo-domaine.jpg")).blob(); LOGO = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(bl); }); }
   catch { LOGO = new URL("img/logo-domaine.jpg", location.href).href; }
   return LOGO;
 }
 /* copie le mail avec sa mise en forme, pour un Ctrl + V dans Gmail */
-async function copieMail(M) {
+export async function copieMail(M) {
   try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([M.html], { type: "text/html" }), "text/plain": new Blob([M.txt], { type: "text/plain" }) })]); return true; } catch { }
   const d = document.createElement("div"); d.contentEditable = "true"; d.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff;color:#000"; d.innerHTML = M.html;
   document.body.appendChild(d); const r = document.createRange(); r.selectNodeContents(d); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
