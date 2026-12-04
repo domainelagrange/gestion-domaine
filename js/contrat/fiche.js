@@ -185,9 +185,9 @@ async function assurerJeton() {
 /* civilité et nom de la salutation : choix fait sur la fiche, sinon la réponse du client, sinon deviné du nom */
 function salutDe(s, f = {}) {
   const rep = f.reponses || {}, nomComplet = rep.nom || s.client;
-  const auto = rep.civ || civiliteDuPrenom(nomComplet);
+  const auto = rep.civ || civiliteDuPrenom(nomComplet, s.client);
   const civ = f.civ === "f" || f.civ === "m" ? f.civ : f.civ === "x" ? "" : auto;
-  return { choix: ["f", "m", "x"].includes(f.civ) ? f.civ : "auto", auto, civ, nom: f.nomSalut || nomDeFamille(nomComplet), prenom: prenomDe(nomComplet) };
+  return { choix: ["f", "m", "x"].includes(f.civ) ? f.civ : "auto", auto, civ, nom: f.nomSalut || nomDeFamille(nomComplet, s.client), prenom: prenomDe(nomComplet, s.client) };
 }
 async function onChange(e) {
   if (e.target.dataset.s2 === "form") { /* décocher : retour à « formulaire à envoyer » */

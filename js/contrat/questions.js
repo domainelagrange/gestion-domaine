@@ -1,5 +1,6 @@
 /* Questions du formulaire client du gîte (reprise du Google Forms « Informations nécessaires à la préparation de votre séjour »),
    en français, allemand et anglais. Partagé par la page publique (formulaire.html) et la fiche client de l'appli. */
+import { decouperNom } from "./prenoms.js";
 
 export const LANGS = [["fr", "Français"], ["de", "Deutsch"], ["en", "English"]];
 
@@ -133,13 +134,10 @@ const MAILS = {
     bouton: "Open the form", duree: "It only takes a few minutes.",
     suite: "You will then receive your rental agreement for electronic signature (DocuSign).", fin: "See you soon at Domaine La Grange.", sign: "Roxane and Amaury" }
 };
-/* Nom de famille pour la salutation : les mots en MAJUSCULES s'il y en a (« Caroline TOLSDORF »), sinon le dernier mot
-   (« Pascal Breyne »). Un nom tout en majuscules est remis en casse normale (« Tolsdorf »). */
-export function nomDeFamille(nom) {
-  const parts = String(nom || "").trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return "";
-  const maj = w => w === w.toUpperCase() && w !== w.toLowerCase();
-  const n = parts.some(w => !maj(w)) && parts.some(maj) ? parts.filter(maj).join(" ") : parts[parts.length - 1];
+/* Nom de famille pour la salutation (voir decouperNom : « Dupont Marie » comme « Marie Dupont »).
+   Un nom tout en majuscules est remis en casse normale (« Tolsdorf »). */
+export function nomDeFamille(nom, ref) {
+  const n = decouperNom(nom, ref).nom;
   return n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase()) : n;
 }
 /* « Bonjour Monsieur Breyne, » ; sans civilité connue : formule neutre */

@@ -6,17 +6,32 @@ const M = `aaron adam adrian adrien alain alan albert alexander alexandre alexis
 const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const SF = new Set(F.split(/\s+/)), SM = new Set(M.split(/\s+/));
 
-/* prénom : les mots qui ne sont pas en MAJUSCULES (« SABET Mickael », « Caroline TOLSDORF »), sinon le premier mot */
-export function prenomDe(nom) {
+/* Sépare prénom et nom de famille, quel que soit l'ordre tapé par le client (« Dupont Marie » ou « Marie Dupont ») :
+   1) les mots en MAJUSCULES sont le nom (« SABET Mickael », « Caroline TOLSDORF ») ;
+   2) sinon, le prénom de la réservation eviivo (ref, toujours « Prénom Nom ») retrouvé en tête ou en fin ;
+   3) sinon, un prénom connu en tête ou en fin ;
+   4) sinon, « Prénom Nom » : le dernier mot est le nom. */
+const connu = w => { const n = norm(w); return SF.has(n) || SM.has(n) || SF.has(n.split("-")[0]) || SM.has(n.split("-")[0]); };
+export function decouperNom(nom, ref = "") {
   const parts = String(nom || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return { prenom: "", nom: parts[0] || "" };
   const maj = w => w === w.toUpperCase() && w !== w.toLowerCase();
-  const p = parts.filter(w => !maj(w));
-  if (p.length && p.length < parts.length) return p.join(" ");
-  return parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
+  if (parts.some(maj) && parts.some(w => !maj(w))) return { prenom: parts.filter(w => !maj(w)).join(" "), nom: parts.filter(maj).join(" ") };
+  const debut = { prenom: parts[0], nom: parts.slice(1).join(" ") }, fin = { prenom: parts[parts.length - 1], nom: parts.slice(0, -1).join(" ") };
+  const rp = norm(String(ref || "").trim().split(/\s+/)[0] || "");
+  if (rp && String(ref).trim().includes(" ")) {
+    if (norm(parts[0]) === rp) return debut;
+    if (norm(parts[parts.length - 1]) === rp) return fin;
+  }
+  const c0 = connu(parts[0]), c1 = connu(parts[parts.length - 1]);
+  if (c1 && !c0) return fin;
+  if (c0 && !c1) return debut;
+  return { prenom: parts.slice(0, -1).join(" "), nom: parts[parts.length - 1] };
 }
+export const prenomDe = (nom, ref) => decouperNom(nom, ref).prenom;
 /* "f", "m" ou "" (inconnu) ; prénom composé : on regarde le premier (Marie-Josée, Jean-David) */
-export function civiliteDuPrenom(nom) {
-  const p = norm(prenomDe(nom)).split(/\s+/)[0] || "";
+export function civiliteDuPrenom(nom, ref) {
+  const p = norm(prenomDe(nom, ref)).split(/\s+/)[0] || "";
   for (const k of [p, p.split("-")[0]]) { if (SF.has(k)) return "f"; if (SM.has(k)) return "m"; }
   return "";
 }

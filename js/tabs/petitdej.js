@@ -206,9 +206,9 @@ async function assurerJeton() {
 /* salutation : choix fait ici, sinon celui de la fiche client du gîte, sinon deviné du nom */
 function salutDe(s, c = {}) {
   const f = ficheDe(ctx.store, s.id) || {}, rep = f.reponses || {}, nomComplet = rep.nom || s.client;
-  const auto = rep.civ || (f.civ === "f" || f.civ === "m" ? f.civ : "") || civiliteDuPrenom(nomComplet);
+  const auto = rep.civ || (f.civ === "f" || f.civ === "m" ? f.civ : "") || civiliteDuPrenom(nomComplet, s.client);
   const civ = c.civ === "f" || c.civ === "m" ? c.civ : c.civ === "x" ? "" : auto;
-  return { choix: ["f", "m", "x"].includes(c.civ) ? c.civ : "auto", auto, civ, nom: c.nomSalut || f.nomSalut || nomDeFamille(nomComplet), prenom: prenomDe(nomComplet) };
+  return { choix: ["f", "m", "x"].includes(c.civ) ? c.civ : "auto", auto, civ, nom: c.nomSalut || f.nomSalut || nomDeFamille(nomComplet, s.client), prenom: prenomDe(nomComplet, s.client) };
 }
 const emailDe = (s, c = {}) => c.email || ficheDe(ctx.store, s.id)?.contrat?.email || ficheDe(ctx.store, s.id)?.reponses?.email || "";
 
