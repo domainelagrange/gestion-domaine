@@ -90,7 +90,7 @@ const jourCourt = d => new Date(d + "T12:00:00").toLocaleDateString(loc(), { wee
 const img = (src, cls, alt = "") => src ? `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" onerror="this.remove()">` : "";
 function blocFormules(k) {
   const j = R.jours[k] || {};
-  return `<div class="counts">${FORMULES.map(f => `<label>${img(photo(PHOTO_F[f[0]], 96, 96), "av")}<span class="fl">${esc(lib(f, L))} <span class="muted small">${esc(eurL(f[4], L))}</span></span><select data-j="${k}" data-f="${f[0]}" aria-label="${esc(lib(f, L))}">${opts(maxPers(), j.f?.[f[0]] || 0)}</select></label>`).join("")}</div>`;
+  return `<div class="counts cf">${FORMULES.map(f => `<label>${img(photo(PHOTO_F[f[0]], 96, 96), "av")}<span class="fl">${esc(lib(f, L))} <span class="muted small">${esc(eurL(f[4], L))}</span></span><select data-j="${k}" data-f="${f[0]}" aria-label="${esc(lib(f, L))}">${opts(maxPers(), j.f?.[f[0]] || 0)}</select></label>`).join("")}</div>`;
 }
 function blocPanier(k) {
   const j = R.jours[k] || {}, P = j.p || [];
