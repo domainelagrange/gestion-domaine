@@ -288,7 +288,7 @@ function recap(C) {
     if (j.off) return `<p><b>${esc(tt)}</b>${dp()}—</p>`;
     if (TYPE === "formules") return `<p><b>${esc(tt)}</b>${dp()}${FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} × ${esc(lib(f, L))}`).join(", ") || "—"}</p>`;
     return `<p><b>${esc(tt)}</b></p>` + (j.p || []).map((p, i) => `<p style="margin-left:12px">${esc(t("personne"))} ${i + 1}${dp()}${PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => esc(qteLib(p[g.id][it[0]], lib(it, L))))).join(", ") || "—"}</p>`).join("");
-  }).join("") + (C.heure || Object.keys(C.heures || {}).length ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(resumeHeures(C, M, L, jourCourt))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p>` : "");
+  }).join("") + (C.heure || Object.keys(C.heures || {}).length ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(resumeHeures(C, M, L, jourCourt))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p><p class="muted small">${esc(t("totalNote"))}</p>` : "");
 }
 function merci() {
   $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div><p class="muted">${esc(t("merci2"))}</p>
