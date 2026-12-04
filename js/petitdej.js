@@ -142,7 +142,7 @@ function draw() {
   $("#fc").innerHTML = head() + `
   <header class="hero">${img(photo("cafe", 1200, 560), "hero-img")}<div class="hero-t"><h1>${esc(titre)}</h1>
     <div class="stay">${esc(nomLogement(info, L))} · ${esc(t("du"))} ${esc(dateL(info.arr))} ${esc(t("au"))} ${esc(dateL(info.dep))}</div></div></header>
-  <p class="muted intro">${esc(t(TYPE === "panier" ? "intro_p" : "intro_f"))}</p>
+  <p class="muted intro">${esc(t(TYPE === "panier" ? (BUFFET() ? "intro_o" : "intro_p") : "intro_f"))}</p>
   ${QR && info.recuLe ? `<div class="stay" style="background:var(--ok-soft)">${esc(t("modif").replace("{d}", new Date(info.recuLe).toLocaleDateString(loc(), { day: "numeric", month: "long" }) + " " + info.recuLe.slice(11, 16)))}</div>` : ""}
   <form id="f" novalidate>
     ${TYPE === "formules" ? `<section class="card"><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><div class="fo-ph">${img(photo(PHOTO_F[f[0]], 520, 360), "", lib(f, L))}<span class="px">${esc(eurL(f[4], L))}</span></div><div class="fo-b"><b>${esc(lib(f, L))}</b><span class="muted small">${esc(t("parPers"))}</span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div></div>`).join("")}</div></section>` : ""}

@@ -147,12 +147,13 @@ export const eurL = (n, l = "fr") => new Intl.NumberFormat({ fr: "fr-FR", de: "d
 
 export const T = {
   fr: {
-    buffet_q: "Comment souhaitez-vous prendre votre petit-déjeuner ?", buffet_panier: "Un panier déposé à l'entrée du studio", buffet_salle: "Au buffet, dans notre salle de petit-déjeuner",
-    buffet_note: "Parfait ! Le buffet vous attend dans la salle de petit-déjeuner. Il vous suffit de nous l'indiquer en envoyant ce formulaire.", buffet_recap: "Buffet dans la salle de petit-déjeuner",
+    buffet_q: "Comment souhaitez-vous prendre votre petit-déjeuner ?", buffet_panier: "Un panier déposé à l'entrée du studio", buffet_salle: "Au buffet, dans notre salle de petit-déjeuner, entre 8 h et 10 h",
+    buffet_note: "Parfait ! Le buffet vous attend dans la salle de petit-déjeuner, entre 8 h et 10 h. Il vous suffit de nous l'indiquer en envoyant ce formulaire.", buffet_recap: "Buffet dans la salle de petit-déjeuner, entre 8 h et 10 h",
     laitQ: "Merci de préciser la quantité de lait.",
     titre_f: "Vos petits-déjeuners au gîte", titre_p: "Votre panier petit-déjeuner",
     intro_f: "Choisissez vos formules : le panier est déposé à l'entrée du gîte à l'heure de votre choix. Café, thé et sucre sont à volonté dans le gîte.",
-    intro_p: "Votre petit-déjeuner est compris dans votre séjour. Composez votre panier : il est déposé à l'entrée à l'heure de votre choix. Café, thé et sucre sont à volonté.",
+    intro_p: "Votre petit-déjeuner est compris dans votre séjour. Composez votre panier : il est déposé à l'entrée à l'heure de votre choix. Café, thé et sucre sont disponibles dans votre chambre.",
+    intro_o: "Votre petit-déjeuner est compris dans votre séjour. Composez votre panier : il est déposé à l'entrée à l'heure de votre choix. Ou venez le déguster au buffet, dans notre salle de petit-déjeuner, entre 8 h et 10 h. Café, thé et sucre sont disponibles dans votre gîte.",
     sejour: "Votre séjour", du: "du", au: "au",
     s_formules: "Nos formules", parPers: "par personne",
     s_cmd: "Votre commande", memes: "Les mêmes chaque matin", change: "Ça change selon les jours",
@@ -179,12 +180,13 @@ export const T = {
     contact: "Une question ? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   de: {
-    buffet_q: "Wie möchten Sie frühstücken?", buffet_panier: "Ein Korb am Eingang des Studios", buffet_salle: "Am Buffet in unserem Frühstücksraum",
-    buffet_note: "Sehr gern! Das Buffet erwartet Sie im Frühstücksraum. Senden Sie uns einfach dieses Formular.", buffet_recap: "Buffet im Frühstücksraum",
+    buffet_q: "Wie möchten Sie frühstücken?", buffet_panier: "Ein Korb am Eingang des Studios", buffet_salle: "Am Buffet in unserem Frühstücksraum, zwischen 8 und 10 Uhr",
+    buffet_note: "Sehr gern! Das Buffet erwartet Sie zwischen 8 und 10 Uhr im Frühstücksraum. Senden Sie uns einfach dieses Formular.", buffet_recap: "Buffet im Frühstücksraum, zwischen 8 und 10 Uhr",
     laitQ: "Bitte geben Sie die Milchmenge an.",
     titre_f: "Ihr Frühstück im Ferienhaus", titre_p: "Ihr Frühstückskorb",
     intro_f: "Wählen Sie Ihre Frühstücksangebote: Der Korb wird zur gewünschten Uhrzeit am Eingang des Ferienhauses abgestellt. Kaffee, Tee und Zucker stehen im Ferienhaus unbegrenzt zur Verfügung.",
-    intro_p: "Ihr Frühstück ist im Aufenthalt inbegriffen. Stellen Sie Ihren Korb zusammen: Er wird zur gewünschten Uhrzeit am Eingang abgestellt. Kaffee, Tee und Zucker stehen unbegrenzt zur Verfügung.",
+    intro_p: "Ihr Frühstück ist im Aufenthalt inbegriffen. Stellen Sie Ihren Korb zusammen: Er wird zur gewünschten Uhrzeit am Eingang abgestellt. Kaffee, Tee und Zucker stehen in Ihrem Zimmer bereit.",
+    intro_o: "Ihr Frühstück ist im Aufenthalt inbegriffen. Stellen Sie Ihren Korb zusammen: Er wird zur gewünschten Uhrzeit am Eingang abgestellt. Oder genießen Sie es am Buffet in unserem Frühstücksraum, zwischen 8 und 10 Uhr. Kaffee, Tee und Zucker stehen in Ihrer Unterkunft bereit.",
     sejour: "Ihr Aufenthalt", du: "vom", au: "bis",
     s_formules: "Unsere Angebote", parPers: "pro Person",
     s_cmd: "Ihre Bestellung", memes: "Jeden Morgen dasselbe", change: "Je nach Tag unterschiedlich",
@@ -211,12 +213,13 @@ export const T = {
     contact: "Fragen? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   en: {
-    buffet_q: "How would you like to have your breakfast?", buffet_panier: "A basket left at the studio entrance", buffet_salle: "At the buffet, in our breakfast room",
-    buffet_note: "Lovely! The buffet will be waiting for you in the breakfast room. Just let us know by sending this form.", buffet_recap: "Buffet in the breakfast room",
+    buffet_q: "How would you like to have your breakfast?", buffet_panier: "A basket left at the studio entrance", buffet_salle: "At the buffet, in our breakfast room, between 8 and 10 am",
+    buffet_note: "Lovely! The buffet will be waiting for you in the breakfast room between 8 and 10 am. Just let us know by sending this form.", buffet_recap: "Buffet in the breakfast room, between 8 and 10 am",
     laitQ: "Please choose how much milk you would like.",
     titre_f: "Your breakfasts at the house", titre_p: "Your breakfast basket",
     intro_f: "Choose your breakfast packages: the basket is left at the entrance of the house at the time of your choice. Coffee, tea and sugar are available at will in the house.",
-    intro_p: "Your breakfast is included in your stay. Put together your basket: it is left at the entrance at the time of your choice. Coffee, tea and sugar are available at will.",
+    intro_p: "Your breakfast is included in your stay. Put together your basket: it is left at the entrance at the time of your choice. Coffee, tea and sugar are available in your room.",
+    intro_o: "Your breakfast is included in your stay. Put together your basket: it is left at the entrance at the time of your choice. Or come and enjoy it at the buffet in our breakfast room, between 8 and 10 am. Coffee, tea and sugar are available in your accommodation.",
     sejour: "Your stay", du: "from", au: "to",
     s_formules: "Our packages", parPers: "per person",
     s_cmd: "Your order", memes: "The same every morning", change: "It changes from day to day",
