@@ -56,8 +56,11 @@ export const PANIER = [
    aide = texte sous le titre du groupe à la place de « N au choix ». */
 const AIDE_UN_CHAQUE = ["", "un de chaque au choix", "je eins nach Wahl", "one of each, as you like"];
 export const PANIER_ONIRIQUE = [
-  { id: "boissons", t: ["", "Boissons", "Getränke", "Drinks"], max: 2,
-    items: [["nesquik", "1 dosette de Nesquik", "1 Portion Nesquik", "1 Nesquik sachet"], E.jus, ["jusPomme", "1 verre de jus de pomme", "1 Glas Apfelsaft", "1 glass of apple juice"]] },
+  /* boissons : un seul jus de fruit au plus, et une dosette de Nesquik en plus si on veut (choix d'Amaury du 04/12/2026) */
+  { id: "boissons", t: ["", "Jus de fruit", "Fruchtsaft", "Fruit juice"], max: 1,
+    items: [E.jus, ["jusPomme", "1 verre de jus de pomme", "1 Glas Apfelsaft", "1 glass of apple juice"]] },
+  { id: "nesquik", t: ["", "Avec une dosette de Nesquik ?", "Mit einer Portion Nesquik?", "With a Nesquik sachet?"], max: 1, aide: ["", "", "", ""],
+    items: [["nesquik", "1 dosette de Nesquik", "1 Portion Nesquik", "1 Nesquik sachet"]] },
   { id: "pains", t: ["", "Pains et viennoiseries", "Brot und Gebäck", "Bread and pastries"], max: 3, qte: true, plus: true,
     items: [[...E.baguette, 1], ["croissant", "1 croissant", "1 Croissant", "1 croissant", 2], ["painchoc", "1 pain au chocolat", "1 Pain au chocolat", "1 pain au chocolat", 2],
       ["miebrioche", "1 tranche de pain de mie brioché", "1 Scheibe Brioche-Toastbrot", "1 slice of brioche sandwich bread", 2],
@@ -101,7 +104,7 @@ const WIX = {
 export const photo = (k, w = 640, h = 420) => WIX[k] ? `https://static.wixstatic.com/media/${WIX[k]}/v1/fill/w_${w},h_${h},al_c,q_80,enc_auto/pdj.jpg` : "";
 export const PHOTO_F = { gourmande: "croissantCafe", traditionnelle: "croissants", classique: "viennoiseries", junior: "chocolat" };
 /* panier : une photo (ou à défaut un pictogramme) par groupe */
-export const DECO_P = { boissons: ["chocolat", "☕"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], beurre: ["", "🧈"], fruit: ["", "🍎"], plus: ["", "🥣"], demisel: ["", "🧈"], lait: ["", "🥛"], laitQ: ["", "🥛"] };
+export const DECO_P = { boissons: ["", "🍊"], nesquik: ["chocolat", "🍫"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], beurre: ["", "🧈"], fruit: ["", "🍎"], plus: ["", "🥣"], demisel: ["", "🧈"], lait: ["", "🥛"], laitQ: ["", "🥛"] };
 
 /* heures du panier : de 8 h à 10 h ; au gîte La Grange, « avant 8 h » sur demande (heure précisée par le client, à confirmer) */
 export const HEURES = ["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00"];
