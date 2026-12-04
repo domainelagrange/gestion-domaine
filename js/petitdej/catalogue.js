@@ -54,25 +54,26 @@ export const PANIER = [
 /* L'Onirique (liste d'Amaury du 04/12/2026) : même principe, éléments propres.
    Un élément peut avoir une limite à lui (5e case : « 1 » demi-baguette, « 2 » croissants…).
    aide = texte sous le titre du groupe à la place de « N au choix ». */
-const AIDE_UN_CHAQUE = ["", "un de chaque au choix", "je eins nach Wahl", "one of each, as you like"];
 export const PANIER_ONIRIQUE = [
-  /* boissons : un seul jus de fruit au plus, et une dosette de Nesquik en plus si on veut (choix d'Amaury du 04/12/2026) */
+  /* boissons chaudes (thé et café sont dans le logement), puis un seul jus de fruit au plus (choix d'Amaury du 04/12/2026) ;
+     {lieu} = « gîte » ou « chambre » selon le logement */
+  { id: "nesquik", t: ["", "Boissons chaudes", "Heißgetränke", "Hot drinks"], max: 1,
+    aide: ["", "thé et café sont à disposition dans votre {lieu} ; sinon :", "Tee und Kaffee stehen in Ihrem {lieu} bereit; sonst:", "tea and coffee are available in your {lieu}; otherwise:"],
+    items: [["nesquik", "1 dosette de Nesquik", "1 Portion Nesquik", "1 Nesquik sachet"]] },
   { id: "boissons", t: ["", "Jus de fruit", "Fruchtsaft", "Fruit juice"], max: 1,
     items: [E.jus, ["jusPomme", "1 verre de jus de pomme", "1 Glas Apfelsaft", "1 glass of apple juice"]] },
-  { id: "nesquik", t: ["", "Avec une dosette de Nesquik ?", "Mit einer Portion Nesquik?", "With a Nesquik sachet?"], max: 1, aide: ["", "", "", ""],
-    items: [["nesquik", "1 dosette de Nesquik", "1 Portion Nesquik", "1 Nesquik sachet"]] },
   { id: "pains", t: ["", "Pains et viennoiseries", "Brot und Gebäck", "Bread and pastries"], max: 3, qte: true, plus: true,
     items: [[...E.baguette, 1], ["croissant", "1 croissant", "1 Croissant", "1 croissant", 2], ["painchoc", "1 pain au chocolat", "1 Pain au chocolat", "1 pain au chocolat", 2],
       ["miebrioche", "1 tranche de pain de mie brioché", "1 Scheibe Brioche-Toastbrot", "1 slice of brioche sandwich bread", 2],
       ["miecereales", "1 tranche de pain de mie aux céréales", "1 Scheibe Mehrkorn-Toastbrot", "1 slice of multigrain sandwich bread", 2]] },
-  { id: "tartiner", t: ["", "Confitures et douceurs", "Konfitüren und Aufstriche", "Jams and spreads"], max: 2,
+  { id: "tartiner", t: ["", "Confitures et douceurs", "Konfitüren und Aufstriche", "Jams and spreads"], max: 3, aide: ["", "", "", ""],
     items: [["confitures", "Duo de confitures, selon l'humeur et les fruits du moment", "Zwei Konfitüren, je nach Laune und Früchten der Saison", "Two jams, depending on our mood and the fruit of the moment"],
       ["nutella", "Nutella", "Nutella", "Nutella"], E.miel] },
   { id: "beurre", t: ["", "Avec du beurre doux ?", "Mit Süßrahmbutter?", "With unsalted butter?"], max: 1, aide: ["", "", "", ""],
     items: [["beurre", "Beurre doux", "Süßrahmbutter", "Unsalted butter"]] },
   { id: "fruit", t: ["", "Fruit", "Obst", "Fruit"], max: 1,
     items: [["pomme", "1 pomme", "1 Apfel", "1 apple"], ["kiwi", "1 kiwi", "1 Kiwi", "1 kiwi"]] },
-  { id: "plus", t: ["", "Salé, céréales et yaourt", "Herzhaftes, Müsli und Joghurt", "Savoury, cereal and yoghurt"], max: 3, aide: AIDE_UN_CHAQUE,
+  { id: "plus", t: ["", "Salé, céréales et yaourt", "Herzhaftes, Müsli und Joghurt", "Savoury, cereal and yoghurt"], max: 3, aide: ["", "", "", ""],
     items: [["charcut", "½ tranche de jambon, 1 tranche de salami et 1 morceau de gruyère", "½ Scheibe Schinken, 1 Scheibe Salami und 1 Stück Gruyère", "½ slice of ham, 1 slice of salami and 1 piece of Gruyère"],
       ["muesli", "1 bol de muesli", "1 Schale Müsli", "1 bowl of muesli"], ["yaourt", "1 yaourt nature", "1 Naturjoghurt", "1 plain yoghurt"]] },
   { id: "demisel", t: ["", "Avec du beurre demi-sel (pour la charcuterie) ?", "Mit gesalzener Butter (zum Aufschnitt)?", "With salted butter (for the cold cuts)?"], max: 1, aide: ["", "", "", ""],
@@ -86,6 +87,7 @@ export const PANIER_ONIRIQUE = [
 /* panier du séjour : L'Onirique et la chambre Jouet ont la même liste (choix d'Amaury du 04/12/2026) ;
    l'ancienne liste (PANIER) n'est plus proposée. */
 export const panierDe = () => PANIER_ONIRIQUE;
+export const lieuDe = (s, l = "fr") => s?.ent === "onirique" ? { fr: "gîte", de: "Ferienhaus", en: "holiday home" }[l] : { fr: "chambre", de: "Zimmer", en: "room" }[l];
 /* limite d'un élément (« 1 » demi-baguette) ; sinon celle du groupe */
 export const maxItem = (g, it) => Math.min(g.max, it[4] || g.max);
 

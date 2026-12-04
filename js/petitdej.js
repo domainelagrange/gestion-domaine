@@ -4,7 +4,7 @@
    Pas de compte : le jeton secret du lien donne accès à la seule réservation concernée (fonctions supabase/petitdej.sql).
    petitdej.html?t=apercu (gîte) et ?t=apercu-panier (Onirique) affichent un exemple sans rien enregistrer. */
 import { CONFIG } from "./config.js";
-import { T, LANGS, FORMULES, panierDe, maxItem, HEURES, resumeHeures, photo, PHOTO_F, DECO_P, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
+import { T, LANGS, FORMULES, panierDe, lieuDe, maxItem, HEURES, resumeHeures, photo, PHOTO_F, DECO_P, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -107,7 +107,7 @@ function blocPanier(k) {
     h += `<div class="pers"><span class="n">${esc(t("personne"))} ${i + 1}</span>${P_().map(g => {
       const sel = c[g.id] || {};
       const [ph, ic] = DECO_P[g.id] || [];
-      const lab = `<div class="gl">${ph ? img(photo(ph, 80, 80), "av") : `<span class="ic" aria-hidden="true">${ic || ""}</span>`}<span>${esc(lib(g.t, L))}${(sub => sub ? ` <small>· ${esc(sub)}</small>` : "")(g.aide ? lib(g.aide, L) : g.max === 1 ? t("auChoix")(1) : g.qte && !g.plus ? t("auChoix")(g.max) : t("auPlus")(g.max))}</span></div>`;
+      const lab = `<div class="gl">${ph ? img(photo(ph, 80, 80), "av") : `<span class="ic" aria-hidden="true">${ic || ""}</span>`}<span>${esc(lib(g.t, L))}${(sub => sub ? ` <small>· ${esc(sub)}</small>` : "")(g.aide ? lib(g.aide, L).replace("{lieu}", lieuDe(info, L)) : g.max === 1 ? t("auChoix")(1) : g.qte && !g.plus ? t("auChoix")(g.max) : t("auPlus")(g.max))}</span></div>`;
       if (g.qte) return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="counts">${g.items.map(it => `<label>${esc(lib(it, L))}<select data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}">${opts(maxItem(g, it), sel[it[0]] || 0)}</select></label>`).join("")}</div></div>`;
       return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="checks">${g.items.map(it => `<label class="check"><input type="checkbox" data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}" ${sel[it[0]] ? "checked" : ""}> ${esc(lib(it, L))}</label>`).join("")}</div></div>`;
     }).join("")}</div>`;
