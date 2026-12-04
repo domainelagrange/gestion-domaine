@@ -78,11 +78,9 @@ export const PANIER_ONIRIQUE = [
       ["muesli", "1 bol de muesli", "1 Schale Müsli", "1 bowl of muesli"], ["yaourt", "1 yaourt nature", "1 Naturjoghurt", "1 plain yoghurt"]] },
   { id: "demisel", t: ["", "Avec du beurre demi-sel (pour la charcuterie) ?", "Mit gesalzener Butter (zum Aufschnitt)?", "With salted butter (for the cold cuts)?"], max: 1, aide: ["", "", "", ""],
     items: [["demisel", "Beurre demi-sel", "Gesalzene Butter", "Salted butter"]] },
-  { id: "lait", t: ["", "Lait", "Milch", "Milk"], max: 3,
+  { id: "lait", t: ["", "Lait", "Milch", "Milk"], max: 3,  /* juste les usages : la quantité est adaptée par l'équipe (choix d'Amaury du 04/12/2026) */
     aide: ["", "servi froid : micro-ondes et plaque de cuisson dans la cuisine pour le réchauffer", "kalt serviert: Mikrowelle und Kochplatte in der Küche zum Erwärmen", "served cold: there is a microwave and a hob in the kitchen to warm it up"],
-    items: [["cafe", "Lait pour le café", "Milch für den Kaffee", "Milk for coffee"], ["cereales", "Lait pour les céréales", "Milch für das Müsli", "Milk for cereal"], ["nesquik", "Lait pour le Nesquik", "Milch für den Nesquik", "Milk for the Nesquik"]] },
-  { id: "laitQ", t: ["", "Quelle quantité de lait ?", "Wie viel Milch?", "How much milk?"], max: 1, si: "lait",
-    items: [["25", "25 cl de lait (1 grand verre)", "25 cl Milch (1 großes Glas)", "25 cl of milk (1 large glass)"], ["50", "50 cl de lait", "50 cl Milch", "50 cl of milk"]] }
+    items: [["cafe", "Lait pour le café", "Milch für den Kaffee", "Milk for coffee"], ["cereales", "Lait pour les céréales", "Milch für das Müsli", "Milk for cereal"], ["nesquik", "Lait pour le Nesquik", "Milch für den Nesquik", "Milk for the Nesquik"]] }
 ];
 /* panier du séjour : L'Onirique et la chambre Jouet ont la même liste (choix d'Amaury du 04/12/2026) ;
    l'ancienne liste (PANIER) n'est plus proposée. */
@@ -106,7 +104,7 @@ const WIX = {
 export const photo = (k, w = 640, h = 420) => WIX[k] ? `https://static.wixstatic.com/media/${WIX[k]}/v1/fill/w_${w},h_${h},al_c,q_80,enc_auto/pdj.jpg` : "";
 export const PHOTO_F = { gourmande: "croissantCafe", traditionnelle: "croissants", classique: "viennoiseries", junior: "chocolat" };
 /* panier : une photo (ou à défaut un pictogramme) par groupe */
-export const DECO_P = { boissons: ["", "🍊"], nesquik: ["chocolat", "🍫"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], beurre: ["", "🧈"], fruit: ["", "🍎"], plus: ["", "🥣"], demisel: ["", "🧈"], lait: ["", "🥛"], laitQ: ["", "🥛"] };
+export const DECO_P = { boissons: ["", "🍊"], nesquik: ["chocolat", "🍫"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], beurre: ["", "🧈"], fruit: ["", "🍎"], plus: ["", "🥣"], demisel: ["", "🧈"], lait: ["", "🥛"] };
 
 /* heures du panier : de 8 h à 10 h ; au gîte La Grange, « avant 8 h » sur demande (heure précisée par le client, à confirmer) */
 export const HEURES = ["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00"];
