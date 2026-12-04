@@ -51,6 +51,40 @@ export const PANIER = [
     items: [["charcut", "½ tranche de jambon, 1 tranche de salami et 1 morceau de gruyère", "½ Scheibe Schinken, 1 Scheibe Salami und 1 Stück Gruyère", "½ slice of ham, 1 slice of salami and 1 piece of Gruyère"],
       ["muesli", "Muesli et lait", "Müsli und Milch", "Muesli and milk"], ["yaourt", "1 yaourt nature", "1 Naturjoghurt", "1 plain yoghurt"]] }
 ];
+/* L'Onirique (liste d'Amaury du 04/12/2026) : même principe, éléments propres.
+   Un élément peut avoir une limite à lui (5e case : « 1 » demi-baguette, « 2 » croissants…).
+   aide = texte sous le titre du groupe à la place de « N au choix ». */
+const AIDE_UN_CHAQUE = ["", "un de chaque au choix", "je eins nach Wahl", "one of each, as you like"];
+export const PANIER_ONIRIQUE = [
+  { id: "boissons", t: ["", "Boissons", "Getränke", "Drinks"], max: 2,
+    items: [["nesquik", "1 dosette de Nesquik", "1 Portion Nesquik", "1 Nesquik sachet"], E.jus, ["jusPomme", "1 verre de jus de pomme", "1 Glas Apfelsaft", "1 glass of apple juice"]] },
+  { id: "pains", t: ["", "Pains et viennoiseries", "Brot und Gebäck", "Bread and pastries"], max: 3, qte: true, plus: true,
+    items: [[...E.baguette, 1], ["croissant", "1 croissant", "1 Croissant", "1 croissant", 2], ["painchoc", "1 pain au chocolat", "1 Pain au chocolat", "1 pain au chocolat", 2],
+      ["miebrioche", "1 tranche de pain de mie brioché", "1 Scheibe Brioche-Toastbrot", "1 slice of brioche sandwich bread", 2],
+      ["miecereales", "1 tranche de pain de mie aux céréales", "1 Scheibe Mehrkorn-Toastbrot", "1 slice of multigrain sandwich bread", 2]] },
+  { id: "tartiner", t: ["", "Confitures et douceurs", "Konfitüren und Aufstriche", "Jams and spreads"], max: 2,
+    items: [["confitures", "Duo de confitures, selon l'humeur et les fruits du moment", "Zwei Konfitüren, je nach Laune und Früchten der Saison", "Two jams, depending on our mood and the fruit of the moment"],
+      ["nutella", "Nutella", "Nutella", "Nutella"], E.miel] },
+  { id: "beurre", t: ["", "Avec du beurre doux ?", "Mit Süßrahmbutter?", "With unsalted butter?"], max: 1, aide: ["", "", "", ""],
+    items: [["beurre", "Beurre doux", "Süßrahmbutter", "Unsalted butter"]] },
+  { id: "fruit", t: ["", "Fruit", "Obst", "Fruit"], max: 1,
+    items: [["pomme", "1 pomme", "1 Apfel", "1 apple"], ["kiwi", "1 kiwi", "1 Kiwi", "1 kiwi"]] },
+  { id: "plus", t: ["", "Salé, céréales et yaourt", "Herzhaftes, Müsli und Joghurt", "Savoury, cereal and yoghurt"], max: 3, aide: AIDE_UN_CHAQUE,
+    items: [["charcut", "½ tranche de jambon, 1 tranche de salami et 1 morceau de gruyère", "½ Scheibe Schinken, 1 Scheibe Salami und 1 Stück Gruyère", "½ slice of ham, 1 slice of salami and 1 piece of Gruyère"],
+      ["muesli", "1 bol de muesli", "1 Schale Müsli", "1 bowl of muesli"], ["yaourt", "1 yaourt nature", "1 Naturjoghurt", "1 plain yoghurt"]] },
+  { id: "demisel", t: ["", "Avec du beurre demi-sel (pour la charcuterie) ?", "Mit gesalzener Butter (zum Aufschnitt)?", "With salted butter (for the cold cuts)?"], max: 1, aide: ["", "", "", ""],
+    items: [["demisel", "Beurre demi-sel", "Gesalzene Butter", "Salted butter"]] },
+  { id: "lait", t: ["", "Lait", "Milch", "Milk"], max: 3,
+    aide: ["", "servi froid : micro-ondes et plaque de cuisson dans la cuisine pour le réchauffer", "kalt serviert: Mikrowelle und Kochplatte in der Küche zum Erwärmen", "served cold: there is a microwave and a hob in the kitchen to warm it up"],
+    items: [["cafe", "Lait pour le café", "Milch für den Kaffee", "Milk for coffee"], ["cereales", "Lait pour les céréales", "Milch für das Müsli", "Milk for cereal"], ["nesquik", "Lait pour le Nesquik", "Milch für den Nesquik", "Milk for the Nesquik"]] },
+  { id: "laitQ", t: ["", "Quelle quantité de lait ?", "Wie viel Milch?", "How much milk?"], max: 1, si: "lait",
+    items: [["25", "25 cl de lait (1 grand verre)", "25 cl Milch (1 großes Glas)", "25 cl of milk (1 large glass)"], ["50", "50 cl de lait", "50 cl Milch", "50 cl of milk"]] }
+];
+/* panier du séjour : L'Onirique a le sien, la chambre Jouet garde la liste de départ */
+export const panierDe = s => s?.ent === "onirique" ? PANIER_ONIRIQUE : PANIER;
+/* limite d'un élément (« 1 » demi-baguette) ; sinon celle du groupe */
+export const maxItem = (g, it) => Math.min(g.max, it[4] || g.max);
+
 /* « 2 × croissant » plutôt que « 2 × 1 croissant » */
 export const qteLib = (n, lab) => +n > 1 ? `${n} × ${lab.replace(/^1 /, "")}` : lab;
 export const itemPanier = (g, k) => PANIER.find(x => x.id === g)?.items.find(i => i[0] === k);
@@ -66,7 +100,7 @@ const WIX = {
 export const photo = (k, w = 640, h = 420) => WIX[k] ? `https://static.wixstatic.com/media/${WIX[k]}/v1/fill/w_${w},h_${h},al_c,q_80,enc_auto/pdj.jpg` : "";
 export const PHOTO_F = { gourmande: "croissantCafe", traditionnelle: "croissants", classique: "viennoiseries", junior: "chocolat" };
 /* panier : une photo (ou à défaut un pictogramme) par groupe */
-export const DECO_P = { boissons: ["chocolat", "☕"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], fruit: ["", "🍎"], plus: ["", "🥣"] };
+export const DECO_P = { boissons: ["chocolat", "☕"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], beurre: ["", "🧈"], fruit: ["", "🍎"], plus: ["", "🥣"], demisel: ["", "🧈"], lait: ["", "🥛"], laitQ: ["", "🥛"] };
 
 /* heures du panier : de 8 h à 10 h ; au gîte La Grange, « avant 8 h » sur demande (heure précisée par le client, à confirmer) */
 export const HEURES = ["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00"];
@@ -112,6 +146,9 @@ export const eurL = (n, l = "fr") => new Intl.NumberFormat({ fr: "fr-FR", de: "d
 
 export const T = {
   fr: {
+    buffet_q: "Comment souhaitez-vous prendre votre petit-déjeuner ?", buffet_panier: "Un panier déposé à l'entrée du studio", buffet_salle: "Au buffet, dans notre salle de petit-déjeuner",
+    buffet_note: "Parfait ! Le buffet vous attend dans la salle de petit-déjeuner. Il vous suffit de nous l'indiquer en envoyant ce formulaire.", buffet_recap: "Buffet dans la salle de petit-déjeuner",
+    laitQ: "Merci de préciser la quantité de lait.",
     titre_f: "Vos petits-déjeuners au gîte", titre_p: "Votre panier petit-déjeuner",
     intro_f: "Choisissez vos formules : le panier est déposé à l'entrée du gîte à l'heure de votre choix. Café, thé et sucre sont à volonté dans le gîte.",
     intro_p: "Votre petit-déjeuner est compris dans votre séjour. Composez votre panier : il est déposé à l'entrée à l'heure de votre choix. Café, thé et sucre sont à volonté.",
@@ -141,6 +178,9 @@ export const T = {
     contact: "Une question ? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   de: {
+    buffet_q: "Wie möchten Sie frühstücken?", buffet_panier: "Ein Korb am Eingang des Studios", buffet_salle: "Am Buffet in unserem Frühstücksraum",
+    buffet_note: "Sehr gern! Das Buffet erwartet Sie im Frühstücksraum. Senden Sie uns einfach dieses Formular.", buffet_recap: "Buffet im Frühstücksraum",
+    laitQ: "Bitte geben Sie die Milchmenge an.",
     titre_f: "Ihr Frühstück im Ferienhaus", titre_p: "Ihr Frühstückskorb",
     intro_f: "Wählen Sie Ihre Frühstücksangebote: Der Korb wird zur gewünschten Uhrzeit am Eingang des Ferienhauses abgestellt. Kaffee, Tee und Zucker stehen im Ferienhaus unbegrenzt zur Verfügung.",
     intro_p: "Ihr Frühstück ist im Aufenthalt inbegriffen. Stellen Sie Ihren Korb zusammen: Er wird zur gewünschten Uhrzeit am Eingang abgestellt. Kaffee, Tee und Zucker stehen unbegrenzt zur Verfügung.",
@@ -170,6 +210,9 @@ export const T = {
     contact: "Fragen? +33 (0)7 83 35 44 66 · contact@la-grange.alsace"
   },
   en: {
+    buffet_q: "How would you like to have your breakfast?", buffet_panier: "A basket left at the studio entrance", buffet_salle: "At the buffet, in our breakfast room",
+    buffet_note: "Lovely! The buffet will be waiting for you in the breakfast room. Just let us know by sending this form.", buffet_recap: "Buffet in the breakfast room",
+    laitQ: "Please choose how much milk you would like.",
     titre_f: "Your breakfasts at the house", titre_p: "Your breakfast basket",
     intro_f: "Choose your breakfast packages: the basket is left at the entrance of the house at the time of your choice. Coffee, tea and sugar are available at will in the house.",
     intro_p: "Your breakfast is included in your stay. Put together your basket: it is left at the entrance at the time of your choice. Coffee, tea and sugar are available at will.",
