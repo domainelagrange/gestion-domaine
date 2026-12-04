@@ -55,10 +55,40 @@ export const PANIER = [
 export const qteLib = (n, lab) => +n > 1 ? `${n} × ${lab.replace(/^1 /, "")}` : lab;
 export const itemPanier = (g, k) => PANIER.find(x => x.id === g)?.items.find(i => i[0] === k);
 
+/* Photos du site (page « Formules petit-déjeuner » de la-grange.alsace, servies par Wix), redimensionnées à la volée. */
+const WIX = {
+  cafe: "nsplsh_7a6c77444a6f4b54754138~mv2_d_5831_3893_s_4_2.jpg",       // bandeau : tasse de café et grains
+  croissantCafe: "nsplsh_758da0b835d24b65b938a20cf9d0d427~mv2.jpg",        // formule Gourmande
+  croissants: "nsplsh_6c45354f39446b74415159~mv2_d_3024_4032_s_4_2.jpg",   // formule Traditionnelle
+  viennoiseries: "nsplsh_417556c9fed5447699788f6fb352ec16~mv2.jpg",        // formule Classique
+  chocolat: "nsplsh_4d6a5a71374132524a7851~mv2.jpg"                         // formule Junior
+};
+export const photo = (k, w = 640, h = 420) => WIX[k] ? `https://static.wixstatic.com/media/${WIX[k]}/v1/fill/w_${w},h_${h},al_c,q_80,enc_auto/pdj.jpg` : "";
+export const PHOTO_F = { gourmande: "croissantCafe", traditionnelle: "croissants", classique: "viennoiseries", junior: "chocolat" };
+/* panier : une photo (ou à défaut un pictogramme) par groupe */
+export const DECO_P = { boissons: ["chocolat", "☕"], pains: ["croissants", "🥐"], tartiner: ["viennoiseries", "🍯"], fruit: ["", "🍎"], plus: ["", "🥣"] };
+
 /* heures du panier : de 8 h à 10 h ; au gîte La Grange, « avant 8 h » sur demande (heure précisée par le client, à confirmer) */
 export const HEURES = ["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00"];
-export const heureTxt = (c, l = "fr") => !c?.heure ? "" : c.heure === "avant"
-  ? `${c.heureTot || "?"} (${{ fr: "avant 8 h, sur demande", de: "vor 8 Uhr, auf Anfrage", en: "before 8 am, on request" }[l]})` : c.heure;
+/* une heure par matin : commande.heures = { "AAAA-MM-JJ": "08:00" | "avant" }, commande.heuresTot = { jour: "07:30" } (avant 8 h).
+   Les commandes d'avant le 04/12/2026 n'ont qu'une heure pour tout le séjour (commande.heure / heureTot) : elle vaut pour chaque matin. */
+export const heureDe = (c, d) => c?.heures?.[d] ?? c?.heure ?? "";
+export const heureTotDe = (c, d) => c?.heuresTot?.[d] ?? c?.heureTot ?? "";
+const avantTxt = { fr: "avant 8 h, sur demande", de: "vor 8 Uhr, auf Anfrage", en: "before 8 am, on request" };
+export const heureTxt = (c, l = "fr", d) => {
+  const h = heureDe(c, d);
+  return !h ? "" : h === "avant" ? `${heureTotDe(c, d) || "?"} (${avantTxt[l]})` : h;
+};
+/* heure pour le tri (« avant 8 h » : l'heure demandée) */
+export const heureTri = (c, d) => heureDe(c, d) === "avant" ? heureTotDe(c, d) || "07:00" : heureDe(c, d) || "99";
+/* les heures d'un séjour en une ligne : une seule si c'est la même chaque matin, sinon matin par matin (jourCourt : date → « ven. 13 ») */
+export function resumeHeures(c, M, l = "fr", jourCourt = d => d.slice(8, 10) + "/" + d.slice(5, 7)) {
+  const J = M.filter(d => { const j = jourDe(c, d); return j && !j.off; });
+  if (!J.length) return heureTxt(c, l, M[0]);
+  const txt = J.map(d => heureTxt(c, l, d));
+  if (txt.every(x => x === txt[0])) return txt[0];
+  return J.map((d, i) => `${jourCourt(d)}${l === "fr" ? " : " : ": "}${txt[i]}`).join(" · ");
+}
 
 /* quel formulaire pour quelle réservation : formules (gîte La Grange), panier (L'Onirique, chambre Jouet), sinon aucun */
 export const typePdj = s => s?.ent === "grange" ? "formules" : (s?.ent === "onirique" || (s?.ent === "inspiration" && s?.ch === "Jouet")) ? "panier" : null;
@@ -92,6 +122,7 @@ export const T = {
     combien: "Nombre de formules", aucunCeMatin: "Pas de petit-déjeuner ce matin-là",
     personne: "Personne", nbPers: "Nombre de personnes", auChoix: n => `${n} au choix`, auPlus: n => `jusqu'à ${n}`,
     s_heure: "Heure du panier", heure: "À quelle heure souhaitez-vous trouver votre panier ?",
+    hMemes: "La même heure chaque matin", hChange: "Une heure différente selon le matin",
     s_rem: "Allergies et remarques", allergies: "Allergies ou régime alimentaire", rem: "Un petit mot ?", facultatif: "facultatif",
     total: "Total", totalNote: "Montant de vos petits-déjeuners, en plus de votre séjour.",
     envoyer: "Envoyer ma commande", envoi: "Envoi…",
@@ -120,6 +151,7 @@ export const T = {
     combien: "Anzahl der Angebote", aucunCeMatin: "An diesem Morgen kein Frühstück",
     personne: "Person", nbPers: "Anzahl der Personen", auChoix: n => `${n} nach Wahl`, auPlus: n => `bis zu ${n}`,
     s_heure: "Uhrzeit", heure: "Um wie viel Uhr möchten Sie Ihren Korb vorfinden?",
+    hMemes: "Jeden Morgen zur gleichen Uhrzeit", hChange: "Je nach Morgen eine andere Uhrzeit",
     s_rem: "Allergien und Anmerkungen", allergies: "Allergien oder besondere Ernährung", rem: "Möchten Sie uns noch etwas mitteilen?", facultatif: "optional",
     total: "Gesamt", totalNote: "Betrag für Ihr Frühstück, zusätzlich zu Ihrem Aufenthalt.",
     envoyer: "Bestellung senden", envoi: "Wird gesendet…",
@@ -148,6 +180,7 @@ export const T = {
     combien: "Number of packages", aucunCeMatin: "No breakfast that morning",
     personne: "Guest", nbPers: "Number of guests", auChoix: n => `choose ${n}`, auPlus: n => `up to ${n}`,
     s_heure: "Basket time", heure: "At what time would you like to find your basket?",
+    hMemes: "The same time every morning", hChange: "A different time each morning",
     s_rem: "Allergies and comments", allergies: "Allergies or dietary requirements", rem: "Anything else?", facultatif: "optional",
     total: "Total", totalNote: "Amount for your breakfasts, in addition to your stay.",
     envoyer: "Send my order", envoi: "Sending…",

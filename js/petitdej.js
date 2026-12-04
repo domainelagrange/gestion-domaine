@@ -4,7 +4,7 @@
    Pas de compte : le jeton secret du lien donne accès à la seule réservation concernée (fonctions supabase/petitdej.sql).
    petitdej.html?t=apercu (gîte) et ?t=apercu-panier (Onirique) affichent un exemple sans rien enregistrer. */
 import { CONFIG } from "./config.js";
-import { T, LANGS, FORMULES, PANIER, HEURES, heureTxt, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
+import { T, LANGS, FORMULES, PANIER, HEURES, resumeHeures, photo, PHOTO_F, DECO_P, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -51,6 +51,14 @@ async function start() {
   R = structuredClone(info.commande || {});
   if (R.memes == null) R.memes = true;
   if (!R.jours) R.jours = {};
+  /* heures matin par matin ; « * » = la même heure chaque matin (anciennes commandes : une seule heure) */
+  if (!R.heures) { R.heures = R.heure ? { "*": R.heure } : {}; R.heuresTot = R.heureTot ? { "*": R.heureTot } : {}; R.hMemes = true; }
+  else {
+    R.heuresTot = R.heuresTot || {};
+    const d0 = M.find(d => R.heures[d]);
+    if (d0) { R.heures["*"] = R.heures[d0]; R.heuresTot["*"] = R.heuresTot[d0] || ""; }
+    if (R.hMemes == null) R.hMemes = true;
+  }
   if (TYPE === "panier" && !R.nbPers) R.nbPers = Math.min(maxPers(), Math.max(1, (+info.ad || 0) + (+info.enf || 0)));
   if (info.recuLe && !QR) { sent = true; return dejaRecu(); }
   if (!info.ouvert) return fatal("ferme");
@@ -75,10 +83,14 @@ function bindLangs(redraw) {
 /* ---------- formulaire ---------- */
 const opts = (max, v) => Array.from({ length: max + 1 }, (_, i) => `<option ${+v === i ? "selected" : ""}>${i}</option>`).join("");
 const cles = () => R.memes ? ["*"] : M;
-
+const hUne = () => R.hMemes || M.length < 2;
+/* matins où une heure est à choisir (pas ceux marqués « pas de petit-déjeuner ») */
+const clesH = () => hUne() ? ["*"] : M.filter(d => R.memes || !R.jours[d]?.off);
+const jourCourt = d => new Date(d + "T12:00:00").toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "short" });
+const img = (src, cls, alt = "") => src ? `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" onerror="this.remove()">` : "";
 function blocFormules(k) {
   const j = R.jours[k] || {};
-  return `<div class="counts">${FORMULES.map(f => `<label>${esc(lib(f, L))} <span class="muted small">${esc(eurL(f[4], L))}</span><select data-j="${k}" data-f="${f[0]}" aria-label="${esc(lib(f, L))}">${opts(maxPers(), j.f?.[f[0]] || 0)}</select></label>`).join("")}</div>`;
+  return `<div class="counts">${FORMULES.map(f => `<label>${img(photo(PHOTO_F[f[0]], 96, 96), "av")}<span class="fl">${esc(lib(f, L))} <span class="muted small">${esc(eurL(f[4], L))}</span></span><select data-j="${k}" data-f="${f[0]}" aria-label="${esc(lib(f, L))}">${opts(maxPers(), j.f?.[f[0]] || 0)}</select></label>`).join("")}</div>`;
 }
 function blocPanier(k) {
   const j = R.jours[k] || {}, P = j.p || [];
@@ -87,7 +99,8 @@ function blocPanier(k) {
     const c = P[i] || {};
     h += `<div class="pers"><span class="n">${esc(t("personne"))} ${i + 1}</span>${PANIER.map(g => {
       const sel = c[g.id] || {};
-      const lab = `<div class="gl">${esc(lib(g.t, L))} <small>· ${esc(g.max === 1 ? t("auChoix")(1) : g.qte ? t("auChoix")(g.max) : t("auPlus")(g.max))}</small></div>`;
+      const [ph, ic] = DECO_P[g.id] || [];
+      const lab = `<div class="gl">${ph ? img(photo(ph, 80, 80), "av") : `<span class="ic" aria-hidden="true">${ic || ""}</span>`}<span>${esc(lib(g.t, L))} <small>· ${esc(g.max === 1 ? t("auChoix")(1) : g.qte ? t("auChoix")(g.max) : t("auPlus")(g.max))}</small></span></div>`;
       if (g.qte) return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="counts">${g.items.map(it => `<label>${esc(lib(it, L))}<select data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}">${opts(g.max, sel[it[0]] || 0)}</select></label>`).join("")}</div></div>`;
       return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="checks">${g.items.map(it => `<label class="check"><input type="checkbox" data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}" ${sel[it[0]] ? "checked" : ""}> ${esc(lib(it, L))}</label>`).join("")}</div></div>`;
     }).join("")}</div>`;
@@ -97,7 +110,7 @@ function blocPanier(k) {
 function jours() {
   return cles().map(k => {
     const j = R.jours[k] || {}, off = k !== "*" && j.off;
-    const titre = k === "*" ? `${t("chaqueMatin")} <span class="muted small">(${esc(t("nbMatins")(M.length))})</span>` : `${esc(t("matin"))} ${esc(jourL(k))}`;
+    const titre = k === "*" ? `☀️ ${t("chaqueMatin")} <span class="muted small">(${esc(t("nbMatins")(M.length))})</span>` : `☀️ ${esc(t("matin"))} ${esc(jourL(k))}`;
     const offBox = k === "*" ? "" : `<label class="off"><input type="checkbox" data-off="${k}" ${off ? "checked" : ""}> ${esc(t("aucunCeMatin"))}</label>`;
     return `<div class="jour"><div class="jt"><span>${titre}</span>${offBox}</div>${off ? "" : TYPE === "formules" ? blocFormules(k) : blocPanier(k)}</div>`;
   }).join("");
@@ -107,17 +120,25 @@ function totalHTML() {
   return `<div class="tot"><span>${esc(t("total"))}</span><span class="num">${esc(eurL(totalFormules({ ...R, nbMatins: M.length }), L))}</span></div><p class="muted small" style="margin:0">${esc(t("totalNote"))}</p>`;
 }
 
+function heuresHTML() {
+  return clesH().map(k => {
+    const h = R.heures[k] || "", lab = k === "*" ? t("heure") : `${t("matin")} ${jourL(k)}`;
+    return `<div class="hrow" data-q="h|${k}"><label class="f">${esc(lab)}<select data-h="${k}"><option value=""></option>${HEURES.map(x => `<option ${h === x ? "selected" : ""}>${x}</option>`).join("")}${TYPE === "formules" ? `<option value="avant" ${h === "avant" ? "selected" : ""}>${esc(t("avant"))}</option>` : ""}</select></label>
+      <div class="avant" data-avant="${k}" ${h === "avant" ? "" : "hidden"}><label class="f">${esc(t("avantH"))}<input type="time" data-ht="${k}" min="06:00" max="07:59" step="300" value="${esc(R.heuresTot[k] || "")}"></label><p class="muted small" style="margin:0">${esc(t("avantNote"))}</p></div></div>`;
+  }).join("");
+}
+
 function draw() {
   document.documentElement.lang = L;
   const titre = t(TYPE === "panier" ? "titre_p" : "titre_f");
   document.title = "Domaine La Grange · " + titre;
   $("#fc").innerHTML = head() + `
-  <h1>${esc(titre)}</h1>
-  <div class="stay">${esc(nomLogement(info, L))} · ${esc(t("du"))} ${esc(dateL(info.arr))} ${esc(t("au"))} ${esc(dateL(info.dep))}</div>
-  <p class="muted">${esc(t(TYPE === "panier" ? "intro_p" : "intro_f"))}</p>
+  <header class="hero">${img(photo("cafe", 1200, 560), "hero-img")}<div class="hero-t"><h1>${esc(titre)}</h1>
+    <div class="stay">${esc(nomLogement(info, L))} · ${esc(t("du"))} ${esc(dateL(info.arr))} ${esc(t("au"))} ${esc(dateL(info.dep))}</div></div></header>
+  <p class="muted intro">${esc(t(TYPE === "panier" ? "intro_p" : "intro_f"))}</p>
   ${QR && info.recuLe ? `<div class="stay" style="background:var(--ok-soft)">${esc(t("modif").replace("{d}", new Date(info.recuLe).toLocaleDateString(loc(), { day: "numeric", month: "long" }) + " " + info.recuLe.slice(11, 16)))}</div>` : ""}
   <form id="f" novalidate>
-    ${TYPE === "formules" ? `<section class="card"><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><b>${esc(lib(f, L))}</b><span class="px">${esc(eurL(f[4], L))} <span class="muted small" style="font-weight:500">${esc(t("parPers"))}</span></span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div>`).join("")}</div></section>` : ""}
+    ${TYPE === "formules" ? `<section class="card"><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><div class="fo-ph">${img(photo(PHOTO_F[f[0]], 520, 360), "", lib(f, L))}<span class="px">${esc(eurL(f[4], L))}</span></div><div class="fo-b"><b>${esc(lib(f, L))}</b><span class="muted small">${esc(t("parPers"))}</span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div></div>`).join("")}</div></section>` : ""}
     <section class="card"><h2>${esc(t("s_cmd"))}</h2>
       ${TYPE === "panier" && maxPers() > 1 ? `<label class="f" style="max-width:260px">${esc(t("nbPers"))}<select name="nbPers">${Array.from({ length: maxPers() }, (_, i) => `<option ${R.nbPers === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>` : ""}
       ${M.length > 1 ? `<div class="yn"><label><input type="radio" name="memes" value="1" ${R.memes ? "checked" : ""}> ${esc(t("memes"))}</label><label><input type="radio" name="memes" value="0" ${R.memes ? "" : "checked"}> ${esc(t("change"))}</label></div>` : ""}
@@ -125,8 +146,8 @@ function draw() {
       <div id="tot" class="q">${totalHTML()}</div>
     </section>
     <section class="card"><h2>${esc(t("s_heure"))}</h2>
-      <label class="f" data-q="heure">${esc(t("heure"))}<select name="heure" style="max-width:240px"><option value=""></option>${HEURES.map(h => `<option ${R.heure === h ? "selected" : ""}>${h}</option>`).join("")}${TYPE === "formules" ? `<option value="avant" ${R.heure === "avant" ? "selected" : ""}>${esc(t("avant"))}</option>` : ""}</select></label>
-      <div id="avant" class="q" ${R.heure === "avant" ? "" : "hidden"}><label class="f" data-q="heureTot" style="max-width:240px">${esc(t("avantH"))}<input type="time" name="heureTot" min="06:00" max="07:59" step="300" value="${esc(R.heureTot || "")}"></label><p class="muted small" style="margin:0">${esc(t("avantNote"))}</p></div>
+      ${M.length > 1 ? `<div class="yn"><label><input type="radio" name="hMemes" value="1" ${hUne() ? "checked" : ""}> ${esc(t("hMemes"))}</label><label><input type="radio" name="hMemes" value="0" ${hUne() ? "" : "checked"}> ${esc(t("hChange"))}</label></div>` : ""}
+      <div id="heures" class="heures">${heuresHTML()}</div>
     </section>
     <section class="card"><h2>${esc(t("s_rem"))}</h2>
       <label class="f">${esc(t("allergies"))} (${esc(t("facultatif"))})<textarea name="allergies" rows="2" maxlength="600">${esc(R.allergies || "")}</textarea></label>
@@ -141,7 +162,7 @@ function draw() {
   f.addEventListener("change", onChange);
   f.addEventListener("submit", onSubmit);
 }
-function redrawJours(lire = true) { if (lire) collect(); $("#jours").innerHTML = jours(); $("#tot").innerHTML = totalHTML(); }
+function redrawJours(lire = true) { if (lire) collect(); $("#jours").innerHTML = jours(); $("#tot").innerHTML = totalHTML(); $("#heures").innerHTML = heuresHTML(); }
 function onChange(e) {
   const el = e.target;
   if (el.name === "memes") {
@@ -150,7 +171,14 @@ function onChange(e) {
     if (!R.memes && R.jours["*"]) M.forEach(j => { if (!R.jours[j]) R.jours[j] = structuredClone(R.jours["*"]); });
     redrawJours(false); return;
   }
-  if (el.name === "heure") $("#avant").hidden = el.value !== "avant";
+  if (el.name === "hMemes") {
+    collect(); R.hMemes = el.value === "1";
+    /* passage à « une heure par matin » : chaque matin repart de l'heure commune */
+    if (!R.hMemes) M.forEach(d => { if (!R.heures[d]) { R.heures[d] = R.heures["*"] || ""; R.heuresTot[d] = R.heuresTot["*"] || ""; } });
+    else if (!R.heures["*"]) { const d0 = M.find(d => R.heures[d]); if (d0) { R.heures["*"] = R.heures[d0]; R.heuresTot["*"] = R.heuresTot[d0] || ""; } }
+    $("#heures").innerHTML = heuresHTML(); return;
+  }
+  if (el.dataset.h != null) { const b = document.querySelector(`[data-avant="${el.dataset.h}"]`); if (b) b.hidden = el.value !== "avant"; }
   if (el.name === "nbPers" || el.dataset.off) { redrawJours(); return; }
   /* limite « N au choix » : un seul au choix → on remplace ; sinon on refuse au-delà */
   if (el.dataset.g) {
@@ -174,12 +202,16 @@ function flash(box, n) { const err = $("#err"); err.hidden = false; err.textCont
 function collect() {
   const f = $("#f"); if (!f) return;
   for (const k of ["allergies", "rem"]) R[k] = f.elements[k]?.value?.trim() || "";
-  R.heure = f.elements.heure?.value || "";
-  R.heureTot = R.heure === "avant" ? (f.elements.heureTot?.value || "") : "";
+  f.querySelectorAll("[data-h]").forEach(s => {
+    const k = s.dataset.h; R.heures[k] = s.value;
+    R.heuresTot[k] = s.value === "avant" ? (f.querySelector(`[data-ht="${k}"]`)?.value || "") : "";
+  });
   if (f.elements.nbPers) R.nbPers = +f.elements.nbPers.value;
   const J = {};
   for (const k of cles()) {
     const off = f.querySelector(`[data-off="${k}"]`)?.checked || false;
+    /* matin qui vient d'être réactivé : ses choix n'étaient pas affichés, on les garde */
+    if (!off && R.jours[k]?.off && !f.querySelector(`[data-j="${k}"]`)) { J[k] = { ...R.jours[k], off: false }; delete J[k].off; continue; }
     if (TYPE === "formules") {
       const fo = {}; f.querySelectorAll(`select[data-j="${k}"][data-f]`).forEach(s => { if (+s.value) fo[s.dataset.f] = +s.value; });
       J[k] = off ? { off: true, f: R.jours[k]?.f || {} } : { f: fo };
@@ -197,13 +229,23 @@ function collect() {
 }
 /* ce qui est réellement commandé (on retire ce qui ne sert plus) */
 function nettoyer() {
-  const out = { memes: R.memes, heure: R.heure, ...(R.heure === "avant" ? { heureTot: R.heureTot } : {}), allergies: R.allergies, rem: R.rem, jours: {} };
+  const out = { memes: R.memes, hMemes: hUne(), allergies: R.allergies, rem: R.rem, jours: {}, heures: {}, heuresTot: {} };
   if (TYPE === "panier") out.nbPers = R.nbPers;
   for (const k of cles()) {
     const j = R.jours[k] || {};
     if (j.off) { out.jours[k] = { off: true }; continue; }
     out.jours[k] = TYPE === "formules" ? { f: j.f || {} } : { p: (j.p || []).slice(0, R.nbPers) };
   }
+  /* une heure pour chaque matin avec petit-déjeuner */
+  for (const d of M) {
+    const j = out.memes ? out.jours["*"] : out.jours[d];
+    if (!j || j.off) continue;
+    const k = out.hMemes ? "*" : d, h = R.heures[k] || "";
+    out.heures[d] = h; if (h === "avant") out.heuresTot[d] = R.heuresTot[k] || "";
+  }
+  /* première heure aussi en « heure » (lecture par les anciennes versions) */
+  const d0 = Object.keys(out.heures)[0];
+  if (d0) { out.heure = out.heures[d0]; if (out.heure === "avant") out.heureTot = out.heuresTot[d0]; }
   if (TYPE === "formules") { out.total = totalFormules({ ...out, nbMatins: M.length }); out.nbMatins = M.length; }
   return out;
 }
@@ -215,8 +257,9 @@ async function onSubmit(e) {
   document.querySelectorAll(".invalid").forEach(x => x.classList.remove("invalid"));
   const bad = [];
   if (Object.values(C.jours).every(vide)) bad.push(["jours", t(TYPE === "formules" ? "vide" : "videP")]);
-  if (!C.heure) bad.push(["heure", t("obligatoire")]);
-  else if (C.heure === "avant" && !C.heureTot) bad.push(["heureTot", t("obligatoire")]);
+  for (const k of clesH()) {
+    if (!R.heures[k] || (R.heures[k] === "avant" && !R.heuresTot[k])) bad.push([`h|${k}`, t("obligatoire")]);
+  }
   if (bad.length) {
     bad.forEach(([q]) => document.querySelector(`[data-q="${q}"]`)?.classList.add("invalid"));
     err.hidden = false; err.textContent = bad[0][1];
@@ -245,7 +288,7 @@ function recap(C) {
     if (j.off) return `<p><b>${esc(tt)}</b>${dp()}—</p>`;
     if (TYPE === "formules") return `<p><b>${esc(tt)}</b>${dp()}${FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} × ${esc(lib(f, L))}`).join(", ") || "—"}</p>`;
     return `<p><b>${esc(tt)}</b></p>` + (j.p || []).map((p, i) => `<p style="margin-left:12px">${esc(t("personne"))} ${i + 1}${dp()}${PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => esc(qteLib(p[g.id][it[0]], lib(it, L))))).join(", ") || "—"}</p>`).join("");
-  }).join("") + (C.heure ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(heureTxt(C, L))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p>` : "");
+  }).join("") + (C.heure || Object.keys(C.heures || {}).length ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(resumeHeures(C, M, L, jourCourt))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p>` : "");
 }
 function merci() {
   $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div><p class="muted">${esc(t("merci2"))}</p>
