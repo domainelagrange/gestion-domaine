@@ -80,8 +80,9 @@ export const PANIER_ONIRIQUE = [
   { id: "laitQ", t: ["", "Quelle quantité de lait ?", "Wie viel Milch?", "How much milk?"], max: 1, si: "lait",
     items: [["25", "25 cl de lait (1 grand verre)", "25 cl Milch (1 großes Glas)", "25 cl of milk (1 large glass)"], ["50", "50 cl de lait", "50 cl Milch", "50 cl of milk"]] }
 ];
-/* panier du séjour : L'Onirique a le sien, la chambre Jouet garde la liste de départ */
-export const panierDe = s => s?.ent === "onirique" ? PANIER_ONIRIQUE : PANIER;
+/* panier du séjour : L'Onirique et la chambre Jouet ont la même liste (choix d'Amaury du 04/12/2026) ;
+   l'ancienne liste (PANIER) n'est plus proposée. */
+export const panierDe = () => PANIER_ONIRIQUE;
 /* limite d'un élément (« 1 » demi-baguette) ; sinon celle du groupe */
 export const maxItem = (g, it) => Math.min(g.max, it[4] || g.max);
 
