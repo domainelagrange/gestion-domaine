@@ -8,7 +8,7 @@ import { COL_SEJ } from "../ca/data.js";
 import { ficheDe, logoURI, copieMail } from "../contrat/fiche.js";
 import { nomDeFamille, salutation } from "../contrat/questions.js";
 import { civiliteDuPrenom, prenomDe } from "../contrat/prenoms.js";
-import { LANGS, FORMULES, PANIER, heureDe, heureTotDe, heureTri, resumeHeures, qteLib, typePdj, nomLogement, matins, jourDe, totalFormules, mailPdj } from "../petitdej/catalogue.js";
+import { LANGS, FORMULES, panierDe, heureDe, heureTotDe, heureTri, resumeHeures, qteLib, typePdj, nomLogement, matins, jourDe, totalFormules, mailPdj } from "../petitdej/catalogue.js";
 
 export const COL_PDJ = "commandes_pdj";
 const cmdId = sejId => "pdj-" + sejId;
@@ -54,6 +54,7 @@ function etat(s, c) {
 /* commande en une ligne */
 function resumeCmd(s, cmd) {
   if (!cmd) return "";
+  if (cmd.buffet) return `<b>buffet en salle</b> (${cmd.nbPers || pers(s)} pers.)`;
   const M = matins(s.arr, s.dep), type = typePdj(s);
   const jour = j => !j || j.off ? "—" : type === "formules"
     ? FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} ${f[1]}`).join(", ") || "—"
@@ -91,12 +92,13 @@ function drawPrep() {
   const t = todayS(), jours = Array.from({ length: 14 }, (_, i) => addDays(t, i));
   const S = sejours().map(s => ({ s, c: cmdDe(ctx.store, s.id)?.commande })).filter(x => x.c);
   const blocs = jours.map(d => {
-    const items = S.filter(({ s }) => matins(s.arr, s.dep).includes(d)).map(({ s, c }) => ({ s, c, j: jourDe(c, d) })).filter(x => x.j && !x.j.off)
+    const items = S.filter(({ s }) => matins(s.arr, s.dep).includes(d)).map(({ s, c }) => ({ s, c, j: c.buffet ? { buffet: true } : jourDe(c, d) })).filter(x => x.j && !x.j.off)
       .sort((a, b) => heureTri(a.c, d).localeCompare(heureTri(b.c, d)));
     if (!items.length) return "";
     const achats = {};
     const add = (k, n) => { if (n) achats[k] = (achats[k] || 0) + n; };
     const lignes = items.map(({ s, c, j }) => {
+      if (j.buffet) return `<tr><td><span class="pill off">buffet</span></td><td>${esc(logeCourt(s))}</td><td>${esc(s.client)}</td><td class="wrap">Buffet en salle · ${c.nbPers || pers(s)} pers.</td></tr>`;
       let det;
       if (typePdj(s) === "formules") {
         const fs = FORMULES.filter(f => +j.f?.[f[0]]);
@@ -104,15 +106,15 @@ function drawPrep() {
         det = fs.map(f => `${j.f[f[0]]} × ${f[1]}`).join(", ");
       } else {
         det = (j.p || []).map((p, i) => {
-          const els = PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => { const n = +p[g.id][it[0]]; if (g.id === "pains") add(it[0], n); return qteLib(n, it[1]); }));
+          const els = panierDe(s).flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => { const n = +p[g.id][it[0]]; if (g.id === "pains") add(it[0], n); return qteLib(n, it[1]); }));
           return els.length ? `<div><span class="muted">Pers. ${i + 1} :</span> ${esc(els.join(", "))}</div>` : "";
         }).join("");
       }
       const al = [c.allergies && `<span class="pill bad">allergies : ${esc(c.allergies)}</span>`, c.rem && `<span class="muted">« ${esc(c.rem)} »</span>`].filter(Boolean).join(" ");
       return `<tr><td class="num">${heureDe(c, d) === "avant" ? `<span class="pill wait" title="Avant 8 h : sur demande, à confirmer au client">${esc(heureTotDe(c, d) || "?")} à confirmer</span>` : `<b>${esc(heureDe(c, d) || "?")}</b>`}</td><td>${esc(logeCourt(s))}</td><td>${esc(s.client)}</td><td class="wrap">${typePdj(s) === "formules" ? esc(det) : det}${al ? `<div style="margin-top:4px">${al}</div>` : ""}</td></tr>`;
     }).join("");
-    const lib = { croissant: ["croissant", "croissants"], baguette: ["½ baguette", "½ baguettes"], painchoc: ["pain au chocolat", "pains au chocolat"] };
-    const ach = Object.entries(achats).map(([k, n]) => `${n} ${lib[k][n > 1 ? 1 : 0]}`).join(" · ");
+    const lib = { croissant: ["croissant", "croissants"], baguette: ["½ baguette", "½ baguettes"], painchoc: ["pain au chocolat", "pains au chocolat"], miebrioche: ["tranche de pain de mie brioché", "tranches de pain de mie brioché"], miecereales: ["tranche de pain de mie aux céréales", "tranches de pain de mie aux céréales"] };
+    const ach = Object.entries(achats).map(([k, n]) => `${n} ${(lib[k] || [k, k])[n > 1 ? 1 : 0]}`).join(" · ");
     return `<div class="card" style="padding:0;margin-bottom:14px"><div style="padding:12px 16px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(maj(dayLong(d)))}${d === t ? " (aujourd'hui)" : d === addDays(t, 1) ? " (demain)" : ""}</b>${ach ? `<span class="muted small">Boulangerie : ${esc(ach)}</span>` : ""}</div>
       <div class="tablewrap"><table class="t"><thead><tr><th>Heure</th><th>Logement</th><th>Client</th><th>Panier</th></tr></thead><tbody>${lignes}</tbody></table></div></div>`;
   }).join("");
@@ -213,6 +215,7 @@ function salutDe(s, c = {}) {
 const emailDe = (s, c = {}) => c.email || ficheDe(ctx.store, s.id)?.contrat?.email || ficheDe(ctx.store, s.id)?.reponses?.email || "";
 
 function detailCmd(s, cmd) {
+  if (cmd.buffet) return `<dl class="kv"><dt>Petit-déjeuner</dt><dd><b>Buffet dans la salle de petit-déjeuner</b> (${cmd.nbPers || pers(s)} personne${(cmd.nbPers || pers(s)) > 1 ? "s" : ""})</dd></dl>`;
   const M = matins(s.arr, s.dep), type = typePdj(s);
   const ks = cmd.memes ? ["*"] : M;
   const rows = ks.map(k => {
@@ -220,7 +223,7 @@ function detailCmd(s, cmd) {
     let det;
     if (!j || j.off) det = `<span class="muted">pas de petit-déjeuner</span>`;
     else if (type === "formules") det = FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} × ${esc(f[1])} <span class="muted">(${eur(f[4] * j.f[f[0]])})</span>`).join("<br>") || "—";
-    else det = (j.p || []).map((p, i) => `<span class="muted">Personne ${i + 1} :</span> ${esc(PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => qteLib(p[g.id][it[0]], it[1]))).join(", ") || "rien")}`).join("<br>");
+    else det = (j.p || []).map((p, i) => `<span class="muted">Personne ${i + 1} :</span> ${esc(panierDe(s).flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => qteLib(p[g.id][it[0]], it[1]))).join(", ") || "rien")}`).join("<br>");
     return `<dt>${esc(maj(tt))}</dt><dd>${det}</dd>`;
   }).join("");
   return `<dl class="kv">${rows}<dt>Heure du panier</dt><dd><b>${esc(resumeHeures(cmd, M, "fr", d => maj(dayLong(d))))}</b>${M.some(d => heureDe(cmd, d) === "avant") ? ` <span class="pill wait">avant 8 h à confirmer au client</span>` : ""}</dd>

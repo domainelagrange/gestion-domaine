@@ -4,7 +4,7 @@
    Pas de compte : le jeton secret du lien donne accès à la seule réservation concernée (fonctions supabase/petitdej.sql).
    petitdej.html?t=apercu (gîte) et ?t=apercu-panier (Onirique) affichent un exemple sans rien enregistrer. */
 import { CONFIG } from "./config.js";
-import { T, LANGS, FORMULES, PANIER, HEURES, resumeHeures, photo, PHOTO_F, DECO_P, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
+import { T, LANGS, FORMULES, panierDe, maxItem, HEURES, resumeHeures, photo, PHOTO_F, DECO_P, lib, qteLib, typePdj, nomLogement, matins, totalFormules, eurL, jourDe } from "./petitdej/catalogue.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -48,7 +48,14 @@ async function start() {
   M = matins(info.arr, info.dep);
   if (QR) M = M.filter(d => d > ajd());   // pendant le séjour : les matins à venir
   if (QR && !M.length) return fatal("ferme");
-  R = structuredClone(info.commande || {});
+  R = lireCommande(info.commande);
+  if (info.recuLe && !QR) { sent = true; return dejaRecu(); }
+  if (!info.ouvert) return fatal("ferme");
+  draw();
+}
+/* commande enregistrée → état du formulaire (valeurs par défaut, anciennes commandes à une seule heure) */
+function lireCommande(c) {
+  const R = structuredClone(c || {});
   if (R.memes == null) R.memes = true;
   if (!R.jours) R.jours = {};
   /* heures matin par matin ; « * » = la même heure chaque matin (anciennes commandes : une seule heure) */
@@ -60,9 +67,7 @@ async function start() {
     if (R.hMemes == null) R.hMemes = true;
   }
   if (TYPE === "panier" && !R.nbPers) R.nbPers = Math.min(maxPers(), Math.max(1, (+info.ad || 0) + (+info.enf || 0)));
-  if (info.recuLe && !QR) { sent = true; return dejaRecu(); }
-  if (!info.ouvert) return fatal("ferme");
-  draw();
+  return R;
 }
 const langNav = () => { const n = (navigator.language || "fr").slice(0, 2); return ["fr", "de", "en"].includes(n) ? n : "en"; };
 
@@ -83,6 +88,8 @@ function bindLangs(redraw) {
 /* ---------- formulaire ---------- */
 const opts = (max, v) => Array.from({ length: max + 1 }, (_, i) => `<option ${+v === i ? "selected" : ""}>${i}</option>`).join("");
 const cles = () => R.memes ? ["*"] : M;
+const P_ = () => panierDe(info);
+const BUFFET = () => info?.ent === "onirique";   // L'Onirique : buffet en salle possible
 const hUne = () => R.hMemes || M.length < 2;
 /* matins où une heure est à choisir (pas ceux marqués « pas de petit-déjeuner ») */
 const clesH = () => hUne() ? ["*"] : M.filter(d => R.memes || !R.jours[d]?.off);
@@ -97,11 +104,11 @@ function blocPanier(k) {
   let h = "";
   for (let i = 0; i < R.nbPers; i++) {
     const c = P[i] || {};
-    h += `<div class="pers"><span class="n">${esc(t("personne"))} ${i + 1}</span>${PANIER.map(g => {
+    h += `<div class="pers"><span class="n">${esc(t("personne"))} ${i + 1}</span>${P_().map(g => {
       const sel = c[g.id] || {};
       const [ph, ic] = DECO_P[g.id] || [];
-      const lab = `<div class="gl">${ph ? img(photo(ph, 80, 80), "av") : `<span class="ic" aria-hidden="true">${ic || ""}</span>`}<span>${esc(lib(g.t, L))} <small>· ${esc(g.max === 1 ? t("auChoix")(1) : g.qte ? t("auChoix")(g.max) : t("auPlus")(g.max))}</small></span></div>`;
-      if (g.qte) return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="counts">${g.items.map(it => `<label>${esc(lib(it, L))}<select data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}">${opts(g.max, sel[it[0]] || 0)}</select></label>`).join("")}</div></div>`;
+      const lab = `<div class="gl">${ph ? img(photo(ph, 80, 80), "av") : `<span class="ic" aria-hidden="true">${ic || ""}</span>`}<span>${esc(lib(g.t, L))}${(sub => sub ? ` <small>· ${esc(sub)}</small>` : "")(g.aide ? lib(g.aide, L) : g.max === 1 ? t("auChoix")(1) : g.qte && !g.plus ? t("auChoix")(g.max) : t("auPlus")(g.max))}</span></div>`;
+      if (g.qte) return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="counts">${g.items.map(it => `<label>${esc(lib(it, L))}<select data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}">${opts(maxItem(g, it), sel[it[0]] || 0)}</select></label>`).join("")}</div></div>`;
       return `<div class="grp" data-g="${k}|${i}|${g.id}">${lab}<div class="checks">${g.items.map(it => `<label class="check"><input type="checkbox" data-j="${k}" data-p="${i}" data-g="${g.id}" data-i="${it[0]}" ${sel[it[0]] ? "checked" : ""}> ${esc(lib(it, L))}</label>`).join("")}</div></div>`;
     }).join("")}</div>`;
   }
@@ -139,6 +146,10 @@ function draw() {
   ${QR && info.recuLe ? `<div class="stay" style="background:var(--ok-soft)">${esc(t("modif").replace("{d}", new Date(info.recuLe).toLocaleDateString(loc(), { day: "numeric", month: "long" }) + " " + info.recuLe.slice(11, 16)))}</div>` : ""}
   <form id="f" novalidate>
     ${TYPE === "formules" ? `<section class="card"><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><div class="fo-ph">${img(photo(PHOTO_F[f[0]], 520, 360), "", lib(f, L))}<span class="px">${esc(eurL(f[4], L))}</span></div><div class="fo-b"><b>${esc(lib(f, L))}</b><span class="muted small">${esc(t("parPers"))}</span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div></div>`).join("")}</div></section>` : ""}
+    ${BUFFET() ? `<section class="card"><h2>${esc(t("buffet_q"))}</h2>
+      <div class="yn"><label><input type="radio" name="mode" value="panier" ${R.buffet ? "" : "checked"}> 🧺 ${esc(t("buffet_panier"))}</label><label><input type="radio" name="mode" value="buffet" ${R.buffet ? "checked" : ""}> ☕ ${esc(t("buffet_salle"))}</label></div>
+      <p class="stay" id="bnote" style="margin:0" ${R.buffet ? "" : "hidden"}>${esc(t("buffet_note"))}</p></section>` : ""}
+    <div id="corps" ${BUFFET() && R.buffet ? "hidden" : ""}>
     <section class="card"><h2>${esc(t("s_cmd"))}</h2>
       ${TYPE === "panier" && maxPers() > 1 ? `<label class="f" style="max-width:260px">${esc(t("nbPers"))}<select name="nbPers">${Array.from({ length: maxPers() }, (_, i) => `<option ${R.nbPers === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>` : ""}
       ${M.length > 1 ? `<div class="yn"><label><input type="radio" name="memes" value="1" ${R.memes ? "checked" : ""}> ${esc(t("memes"))}</label><label><input type="radio" name="memes" value="0" ${R.memes ? "" : "checked"}> ${esc(t("change"))}</label></div>` : ""}
@@ -153,6 +164,7 @@ function draw() {
       <label class="f">${esc(t("allergies"))} (${esc(t("facultatif"))})<textarea name="allergies" rows="2" maxlength="600">${esc(R.allergies || "")}</textarea></label>
       <label class="f">${esc(t("rem"))} (${esc(t("facultatif"))})<textarea name="rem" rows="2" maxlength="800">${esc(R.rem || "")}</textarea></label>
     </section>
+    </div>
     <p class="err" id="err" hidden></p>
     <button class="btn send" type="submit">${esc(t(QR && info.recuLe ? "maj" : "envoyer"))}</button>
   </form>
@@ -171,6 +183,10 @@ function onChange(e) {
     if (!R.memes && R.jours["*"]) M.forEach(j => { if (!R.jours[j]) R.jours[j] = structuredClone(R.jours["*"]); });
     redrawJours(false); return;
   }
+  if (el.name === "mode") {
+    R.buffet = el.value === "buffet";
+    $("#corps").hidden = R.buffet; $("#bnote").hidden = !R.buffet; $("#err").hidden = true; return;
+  }
   if (el.name === "hMemes") {
     collect(); R.hMemes = el.value === "1";
     /* passage à « une heure par matin » : chaque matin repart de l'heure commune */
@@ -182,7 +198,7 @@ function onChange(e) {
   if (el.name === "nbPers" || el.dataset.off) { redrawJours(); return; }
   /* limite « N au choix » : un seul au choix → on remplace ; sinon on refuse au-delà */
   if (el.dataset.g) {
-    const g = PANIER.find(x => x.id === el.dataset.g), box = el.closest(".grp");
+    const g = P_().find(x => x.id === el.dataset.g), box = el.closest(".grp");
     if (el.type === "checkbox" && el.checked) {
       const on = [...box.querySelectorAll("input:checked")];
       if (g.max === 1) on.filter(x => x !== el).forEach(x => x.checked = false);
@@ -229,6 +245,7 @@ function collect() {
 }
 /* ce qui est réellement commandé (on retire ce qui ne sert plus) */
 function nettoyer() {
+  if (BUFFET() && R.buffet) return { buffet: true, nbPers: R.nbPers };
   const out = { memes: R.memes, hMemes: hUne(), allergies: R.allergies, rem: R.rem, jours: {}, heures: {}, heuresTot: {} };
   if (TYPE === "panier") out.nbPers = R.nbPers;
   for (const k of cles()) {
@@ -256,8 +273,12 @@ async function onSubmit(e) {
   const C = nettoyer(), err = $("#err");
   document.querySelectorAll(".invalid").forEach(x => x.classList.remove("invalid"));
   const bad = [];
-  if (Object.values(C.jours).every(vide)) bad.push(["jours", t(TYPE === "formules" ? "vide" : "videP")]);
-  for (const k of clesH()) {
+  if (C.buffet) { /* buffet en salle : rien d'autre à demander */ }
+  else if (Object.values(C.jours).every(vide)) bad.push(["jours", t(TYPE === "formules" ? "vide" : "videP")]);
+  /* lait choisi sans quantité */
+  if (!C.buffet && TYPE === "panier" && Object.values(C.jours).some(j => !j.off && (j.p || []).some(p => P_().some(g => g.si && Object.keys(p?.[g.si] || {}).length && !Object.keys(p?.[g.id] || {}).length))))
+    bad.push(["jours", t("laitQ")]);
+  if (!C.buffet) for (const k of clesH()) {
     if (!R.heures[k] || (R.heures[k] === "avant" && !R.heuresTot[k])) bad.push([`h|${k}`, t("obligatoire")]);
   }
   if (bad.length) {
@@ -282,12 +303,13 @@ async function onSubmit(e) {
 }
 /* récapitulatif lisible de la commande */
 function recap(C) {
+  if (C.buffet) return `<p><b>☕ ${esc(t("buffet_recap"))}</b></p>`;
   const ks = C.memes ? ["*"] : M;
   return ks.map(k => {
     const j = jourDe(C, k === "*" ? M[0] : k) || {}, tt = k === "*" ? t("chaqueMatin") : `${t("matin")} ${jourL(k)}`;
     if (j.off) return `<p><b>${esc(tt)}</b>${dp()}—</p>`;
     if (TYPE === "formules") return `<p><b>${esc(tt)}</b>${dp()}${FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} × ${esc(lib(f, L))}`).join(", ") || "—"}</p>`;
-    return `<p><b>${esc(tt)}</b></p>` + (j.p || []).map((p, i) => `<p style="margin-left:12px">${esc(t("personne"))} ${i + 1}${dp()}${PANIER.flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => esc(qteLib(p[g.id][it[0]], lib(it, L))))).join(", ") || "—"}</p>`).join("");
+    return `<p><b>${esc(tt)}</b></p>` + (j.p || []).map((p, i) => `<p style="margin-left:12px">${esc(t("personne"))} ${i + 1}${dp()}${P_().flatMap(g => g.items.filter(it => p?.[g.id]?.[it[0]]).map(it => esc(qteLib(p[g.id][it[0]], lib(it, L))))).join(", ") || "—"}</p>`).join("");
   }).join("") + (C.heure || Object.keys(C.heures || {}).length ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(resumeHeures(C, M, L, jourCourt))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p><p class="muted small">${esc(t("totalNote"))}</p>` : "");
 }
 function merci() {
@@ -295,7 +317,7 @@ function merci() {
     <div class="recap" style="text-align:left;margin:16px auto;max-width:520px"><b>${esc(t("recap"))}</b>${recap(R)}</div>
     ${QR ? `<button class="btn line" type="button" id="modif">${esc(t("modifier"))}</button>` : `<p class="muted">${esc(t("erreurMail"))}</p>`}<p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
   bindLangs(merci);
-  const m = $("#modif"); if (m) m.onclick = () => { sent = false; R = structuredClone(info.commande); draw(); window.scrollTo(0, 0); };
+  const m = $("#modif"); if (m) m.onclick = () => { sent = false; R = lireCommande(info.commande); draw(); window.scrollTo(0, 0); };
   window.scrollTo(0, 0);
 }
 function dejaRecu() {
