@@ -63,7 +63,7 @@ export const PANIER_ONIRIQUE = [
   { id: "boissons", t: ["", "Jus de fruit", "Fruchtsaft", "Fruit juice"], max: 1,
     items: [E.jus, ["jusPomme", "1 verre de jus de pomme", "1 Glas Apfelsaft", "1 glass of apple juice"]] },
   { id: "pains", t: ["", "Pains et viennoiseries", "Brot und Gebäck", "Bread and pastries"], max: 3, qte: true, plus: true,
-    items: [[...E.baguette, 1], ["croissant", "1 croissant", "1 Croissant", "1 croissant", 2], ["painchoc", "1 pain au chocolat", "1 Pain au chocolat", "1 pain au chocolat", 2],
+    items: [[...E.baguette, 1], ["croissant", "1 croissant", "1 Croissant", "1 croissant", 1], ["painchoc", "1 pain au chocolat", "1 Pain au chocolat", "1 pain au chocolat", 1],
       ["miebrioche", "1 tranche de pain de mie brioché", "1 Scheibe Brioche-Toastbrot", "1 slice of brioche sandwich bread", 2],
       ["miecereales", "1 tranche de pain de mie aux céréales", "1 Scheibe Mehrkorn-Toastbrot", "1 slice of multigrain sandwich bread", 2]] },
   { id: "tartiner", t: ["", "Confitures et douceurs", "Konfitüren und Aufstriche", "Jams and spreads"], max: 3, aide: ["", "", "", ""],
