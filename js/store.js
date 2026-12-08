@@ -39,7 +39,15 @@ export const store = {
     emit(col);
     if (sb) {
       const row = { id, col, data: clean, updated_at: new Date().toISOString() };
-      const { error } = await sb.from("records").upsert(row);
+      /* Fiche existante : simple mise à jour. Un upsert passe aussi par les règles
+         d'insertion, que les intervenant(e)s n'ont pas sur le planning ménage
+         (« new row violates row-level security policy » en prenant une date). */
+      let error = null;
+      if (prev) {
+        const res = await sb.from("records").update({ data: clean, updated_at: row.updated_at }).eq("id", id).select("id");
+        error = res.error;
+        if (!error && !res.data?.length) error = (await sb.from("records").upsert(row)).error;
+      } else error = (await sb.from("records").upsert(row)).error;
       if (error) {
         if (prev) setLocal(col, id, prev.data, prev.owner); else cache.get(col)?.delete(id);
         emit(col); throw error;
