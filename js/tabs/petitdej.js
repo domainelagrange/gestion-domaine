@@ -45,6 +45,7 @@ function sejours() {
 }
 function etat(s, c) {
   if (typePdj(s) === "panier") return c?.recuLe ? { k: "recu", h: `<span class="pill ok">commande reçue</span>` } : { k: "qr", h: `<span class="pill off">QR code dans le logement</span>` };
+  if (c?.recuLe && c.commande?.sans) return { k: "sans", h: `<span class="pill ok">pas de petit-déjeuner</span>` };
   if (c?.recuLe) return { k: "recu", h: `<span class="pill ok">commande reçue</span>` };
   if (c?.envoyeLe) return { k: "env", h: `<span class="pill off">lien envoyé le ${dateShort(c.envoyeLe)}</span>` };
   const rep = s.ent === "grange" ? ficheDe(ctx.store, s.id)?.reponses?.pdj : null;
@@ -55,6 +56,7 @@ function etat(s, c) {
 function resumeCmd(s, cmd) {
   if (!cmd) return "";
   if (cmd.buffet) return `<b>buffet en salle</b> (${cmd.nbPers || pers(s)} pers.)`;
+  if (cmd.sans) return `<b>le client ne prend pas de petit-déjeuner</b>`;
   const M = matins(s.arr, s.dep), type = typePdj(s);
   const jour = j => !j || j.off ? "—" : type === "formules"
     ? FORMULES.filter(f => +j.f?.[f[0]]).map(f => `${j.f[f[0]]} ${f[1]}`).join(", ") || "—"
@@ -90,7 +92,7 @@ function draw() {
 /* ---------- À préparer : matin par matin, sur 14 jours ---------- */
 function drawPrep() {
   const t = todayS(), jours = Array.from({ length: 14 }, (_, i) => addDays(t, i));
-  const S = sejours().map(s => ({ s, c: cmdDe(ctx.store, s.id)?.commande })).filter(x => x.c);
+  const S = sejours().map(s => ({ s, c: cmdDe(ctx.store, s.id)?.commande })).filter(x => x.c && !x.c.sans);
   const blocs = jours.map(d => {
     const items = S.filter(({ s }) => matins(s.arr, s.dep).includes(d)).map(({ s, c }) => ({ s, c, j: c.buffet ? { buffet: true } : jourDe(c, d) })).filter(x => x.j && !x.j.off)
       .sort((a, b) => heureTri(a.c, d).localeCompare(heureTri(b.c, d)));
@@ -215,6 +217,7 @@ function salutDe(s, c = {}) {
 const emailDe = (s, c = {}) => c.email || ficheDe(ctx.store, s.id)?.contrat?.email || ficheDe(ctx.store, s.id)?.reponses?.email || "";
 
 function detailCmd(s, cmd) {
+  if (cmd.sans) return `<dl class="kv"><dt>Petit-déjeuner</dt><dd><b>Le client ne prend pas de petit-déjeuner</b> : vous pouvez finaliser le contrat.</dd></dl>`;
   if (cmd.buffet) return `<dl class="kv"><dt>Petit-déjeuner</dt><dd><b>Buffet dans la salle de petit-déjeuner</b> (${cmd.nbPers || pers(s)} personne${(cmd.nbPers || pers(s)) > 1 ? "s" : ""})</dd></dl>`;
   const M = matins(s.arr, s.dep), type = typePdj(s);
   const ks = cmd.memes ? ["*"] : M;
@@ -257,7 +260,7 @@ function dessiner() {
   dlg.innerHTML = `<div class="dh"><h2>Petit-déjeuner · ${esc(s.client)} <span class="muted small" style="font-weight:500">${esc(nomLogement(s))} · ${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
   <div class="db form" style="max-height:76vh">
     ${typePdj(s) === "panier" ? `<h3>Commande ${e.h}</h3><p class="muted small" style="margin:0">Le client commande avec le QR code affiché dans le logement (onglet QR codes) : sa commande arrive ici toute seule, et il peut la modifier pendant son séjour.</p>` : blocLien(s, c, lang, sal, e)}
-    ${c.commande ? `<h3 style="margin-top:8px">Commande reçue le ${dateShort(c.recuLe?.slice(0, 10))} à ${esc(c.recuLe?.slice(11, 16))}</h3><div class="card" style="padding:14px 16px">${detailCmd(s, c.commande)}</div>` : ""}
+    ${c.commande ? `<h3 style="margin-top:8px">${c.commande.sans ? "Réponse reçue" : "Commande reçue"} le ${dateShort(c.recuLe?.slice(0, 10))} à ${esc(c.recuLe?.slice(11, 16))}</h3><div class="card" style="padding:14px 16px">${detailCmd(s, c.commande)}</div>` : ""}
   </div>
   <div class="df"><button class="btn ghost" type="button" data-a="close" style="margin-right:auto">Fermer</button>
     ${c.commande ? `<button class="btn ghost" type="button" data-a="effacer">Effacer la commande${typePdj(s) === "panier" ? "" : " (le client pourra recommander)"}</button>` : ""}</div>`;

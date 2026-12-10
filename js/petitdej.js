@@ -90,6 +90,7 @@ const opts = (max, v) => Array.from({ length: max + 1 }, (_, i) => `<option ${+v
 const cles = () => R.memes ? ["*"] : M;
 const P_ = () => panierDe(info);
 const BUFFET = () => info?.ent === "onirique";   // L'Onirique : buffet en salle possible
+const SANS = () => TYPE === "formules" && !QR;    // gîte La Grange : le client peut répondre « pas de petit-déjeuner »
 const hUne = () => R.hMemes || M.length < 2;
 /* matins où une heure est à choisir (pas ceux marqués « pas de petit-déjeuner ») */
 const clesH = () => hUne() ? ["*"] : M.filter(d => R.memes || !R.jours[d]?.off);
@@ -145,11 +146,14 @@ function draw() {
   <p class="muted intro">${esc(t(TYPE === "panier" ? (BUFFET() ? "intro_o" : "intro_p") : "intro_f"))}</p>
   ${QR && info.recuLe ? `<div class="stay" style="background:var(--ok-soft)">${esc(t("modif").replace("{d}", new Date(info.recuLe).toLocaleDateString(loc(), { day: "numeric", month: "long" }) + " " + info.recuLe.slice(11, 16)))}</div>` : ""}
   <form id="f" novalidate>
-    ${TYPE === "formules" ? `<section class="card"><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><div class="fo-ph">${img(photo(PHOTO_F[f[0]], 520, 360), "", lib(f, L))}<span class="px">${esc(eurL(f[4], L))}</span></div><div class="fo-b"><b>${esc(lib(f, L))}</b><span class="muted small">${esc(t("parPers"))}</span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div></div>`).join("")}</div></section>` : ""}
+    ${SANS() ? `<section class="card sans"><h2>${esc(t("sans_q"))}</h2>
+      <label class="check"><input type="checkbox" name="sans" ${R.sans ? "checked" : ""}> ${esc(t("sans_c"))}</label>
+      <p class="stay" id="snote" style="margin:0" ${R.sans ? "" : "hidden"}>${esc(t("sans_note"))}</p></section>` : ""}
+    ${TYPE === "formules" ? `<section class="card" id="fos" ${R.sans ? "hidden" : ""}><h2>${esc(t("s_formules"))}</h2><div class="forms">${FORMULES.map(f => `<div class="fo"><div class="fo-ph">${img(photo(PHOTO_F[f[0]], 520, 360), "", lib(f, L))}<span class="px">${esc(eurL(f[4], L))}</span></div><div class="fo-b"><b>${esc(lib(f, L))}</b><span class="muted small">${esc(t("parPers"))}</span><ul>${f[5].map(i => `<li>${esc(lib(i, L))}</li>`).join("")}</ul></div></div>`).join("")}</div></section>` : ""}
     ${BUFFET() ? `<section class="card"><h2>${esc(t("buffet_q"))}</h2>
       <div class="yn"><label><input type="radio" name="mode" value="panier" ${R.buffet ? "" : "checked"}> 🧺 ${esc(t("buffet_panier"))}</label><label><input type="radio" name="mode" value="buffet" ${R.buffet ? "checked" : ""}> ☕ ${esc(t("buffet_salle"))}</label></div>
       <p class="stay" id="bnote" style="margin:0" ${R.buffet ? "" : "hidden"}>${esc(t("buffet_note"))}</p></section>` : ""}
-    <div id="corps" ${BUFFET() && R.buffet ? "hidden" : ""}>
+    <div id="corps" ${(BUFFET() && R.buffet) || (SANS() && R.sans) ? "hidden" : ""}>
     <section class="card"><h2>${esc(t("s_cmd"))}</h2>
       ${TYPE === "panier" && maxPers() > 1 ? `<label class="f" style="max-width:260px">${esc(t("nbPers"))}<select name="nbPers">${Array.from({ length: maxPers() }, (_, i) => `<option ${R.nbPers === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>` : ""}
       ${M.length > 1 ? `<div class="yn"><label><input type="radio" name="memes" value="1" ${R.memes ? "checked" : ""}> ${esc(t("memes"))}</label><label><input type="radio" name="memes" value="0" ${R.memes ? "" : "checked"}> ${esc(t("change"))}</label></div>` : ""}
@@ -166,7 +170,7 @@ function draw() {
     </section>
     </div>
     <p class="err" id="err" hidden></p>
-    <button class="btn send" type="submit">${esc(t(QR && info.recuLe ? "maj" : "envoyer"))}</button>
+    <button class="btn send" type="submit">${esc(t(SANS() && R.sans ? "sans_envoyer" : QR && info.recuLe ? "maj" : "envoyer"))}</button>
   </form>
   <p class="foot">${esc(t("contact"))}</p>`;
   bindLangs(draw);
@@ -186,6 +190,11 @@ function onChange(e) {
   if (el.name === "mode") {
     R.buffet = el.value === "buffet";
     $("#corps").hidden = R.buffet; $("#bnote").hidden = !R.buffet; $("#err").hidden = true; return;
+  }
+  if (el.name === "sans") {
+    R.sans = el.checked;
+    $("#corps").hidden = R.sans; $("#fos").hidden = R.sans; $("#snote").hidden = !R.sans; $("#err").hidden = true;
+    $(".send").textContent = t(R.sans ? "sans_envoyer" : "envoyer"); return;
   }
   if (el.name === "hMemes") {
     collect(); R.hMemes = el.value === "1";
@@ -246,6 +255,7 @@ function collect() {
 /* ce qui est réellement commandé (on retire ce qui ne sert plus) */
 function nettoyer() {
   if (BUFFET() && R.buffet) return { buffet: true, nbPers: R.nbPers };
+  if (SANS() && R.sans) return { sans: true };
   const out = { memes: R.memes, hMemes: hUne(), allergies: R.allergies, rem: R.rem, jours: {}, heures: {}, heuresTot: {} };
   if (TYPE === "panier") out.nbPers = R.nbPers;
   for (const k of cles()) {
@@ -273,12 +283,12 @@ async function onSubmit(e) {
   const C = nettoyer(), err = $("#err");
   document.querySelectorAll(".invalid").forEach(x => x.classList.remove("invalid"));
   const bad = [];
-  if (C.buffet) { /* buffet en salle : rien d'autre à demander */ }
+  if (C.buffet || C.sans) { /* buffet en salle ou pas de petit-déjeuner : rien d'autre à demander */ }
   else if (Object.values(C.jours).every(vide)) bad.push(["jours", t(TYPE === "formules" ? "vide" : "videP")]);
   /* lait choisi sans quantité */
   if (!C.buffet && TYPE === "panier" && Object.values(C.jours).some(j => !j.off && (j.p || []).some(p => P_().some(g => g.si && Object.keys(p?.[g.si] || {}).length && !Object.keys(p?.[g.id] || {}).length))))
     bad.push(["jours", t("laitQ")]);
-  if (!C.buffet) for (const k of clesH()) {
+  if (!C.buffet && !C.sans) for (const k of clesH()) {
     if (!R.heures[k] || (R.heures[k] === "avant" && !R.heuresTot[k])) bad.push([`h|${k}`, t("obligatoire")]);
   }
   if (bad.length) {
@@ -298,12 +308,13 @@ async function onSubmit(e) {
     if (QR) { info.recuLe = new Date().toISOString().slice(0, 10) + "T" + new Date().toTimeString().slice(0, 5); info.commande = structuredClone(C); }
     merci();
   } catch (ex) {
-    console.error(ex); err.hidden = false; err.textContent = t("erreur"); btn.disabled = false; btn.textContent = t(QR && info.recuLe ? "maj" : "envoyer");
+    console.error(ex); err.hidden = false; err.textContent = t("erreur"); btn.disabled = false; btn.textContent = t(C.sans ? "sans_envoyer" : QR && info.recuLe ? "maj" : "envoyer");
   }
 }
 /* récapitulatif lisible de la commande */
 function recap(C) {
   if (C.buffet) return `<p><b>☕ ${esc(t("buffet_recap"))}</b></p>`;
+  if (C.sans) return `<p><b>${esc(t("sans_recap"))}</b></p>`;
   const ks = C.memes ? ["*"] : M;
   return ks.map(k => {
     const j = jourDe(C, k === "*" ? M[0] : k) || {}, tt = k === "*" ? t("chaqueMatin") : `${t("matin")} ${jourL(k)}`;
@@ -313,9 +324,9 @@ function recap(C) {
   }).join("") + (C.heure || Object.keys(C.heures || {}).length ? `<p>${esc(t("s_heure"))}${dp()}<b>${esc(resumeHeures(C, M, L, jourCourt))}</b></p>` : "") + (TYPE === "formules" && C.total ? `<p>${esc(t("total"))}${dp()}<b>${esc(eurL(C.total, L))}</b></p><p class="muted small">${esc(t("totalNote"))}</p>` : "");
 }
 function merci() {
-  $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div><p class="muted">${esc(t("merci2"))}</p>
+  $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t(R.sans ? "sans_merci" : "merci"))}</div><p class="muted">${esc(t(R.sans ? "sans_merci2" : "merci2"))}</p>
     <div class="recap" style="text-align:left;margin:16px auto;max-width:520px"><b>${esc(t("recap"))}</b>${recap(R)}</div>
-    ${QR ? `<button class="btn line" type="button" id="modif">${esc(t("modifier"))}</button>` : `<p class="muted">${esc(t("erreurMail"))}</p>`}<p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
+    ${QR ? `<button class="btn line" type="button" id="modif">${esc(t("modifier"))}</button>` : R.sans ? "" : `<p class="muted">${esc(t("erreurMail"))}</p>`}<p class="muted small" style="margin-top:18px">${esc(t("contact"))}</p></div>`;
   bindLangs(merci);
   const m = $("#modif"); if (m) m.onclick = () => { sent = false; R = lireCommande(info.commande); draw(); window.scrollTo(0, 0); };
   window.scrollTo(0, 0);
