@@ -152,6 +152,7 @@ export const T = {
   fr: {
     buffet_q: "Comment souhaitez-vous prendre votre petit-déjeuner ?", buffet_panier: "Un panier déposé à l'entrée du studio", buffet_salle: "Au buffet, dans notre salle de petit-déjeuner, entre 8 h et 10 h",
     buffet_note: "Parfait ! Le buffet vous attend dans la salle de petit-déjeuner, entre 8 h et 10 h. Il vous suffit de nous l'indiquer en envoyant ce formulaire.", buffet_recap: "Buffet dans la salle de petit-déjeuner, entre 8 h et 10 h",
+    sans_q: "Vous ne souhaitez pas de petit-déjeuner ?", sans_c: "Nous ne prendrons pas de petit-déjeuner pendant notre séjour", sans_note: "C'est noté ! Envoyez simplement ce formulaire : nous saurons que vous avez répondu et pourrons finaliser la préparation de votre séjour.", sans_recap: "Pas de petit-déjeuner pendant le séjour", sans_envoyer: "Envoyer ma réponse", sans_merci: "Merci, votre réponse est bien enregistrée !", sans_merci2: "Nous avons bien noté que vous ne prendrez pas de petit-déjeuner. Si vous changez d'avis, écrivez-nous simplement.",
     laitQ: "Merci de préciser la quantité de lait.",
     titre_f: "Vos petits-déjeuners au gîte", titre_p: "Votre panier petit-déjeuner",
     intro_f: "Choisissez vos formules : le panier est déposé à l'entrée du gîte à l'heure de votre choix. Café, thé et sucre sont à volonté dans le gîte.",
@@ -185,6 +186,7 @@ export const T = {
   de: {
     buffet_q: "Wie möchten Sie frühstücken?", buffet_panier: "Ein Korb am Eingang des Studios", buffet_salle: "Am Buffet in unserem Frühstücksraum, zwischen 8 und 10 Uhr",
     buffet_note: "Sehr gern! Das Buffet erwartet Sie zwischen 8 und 10 Uhr im Frühstücksraum. Senden Sie uns einfach dieses Formular.", buffet_recap: "Buffet im Frühstücksraum, zwischen 8 und 10 Uhr",
+    sans_q: "Sie möchten kein Frühstück?", sans_c: "Wir nehmen während unseres Aufenthalts kein Frühstück", sans_note: "Notiert! Senden Sie einfach dieses Formular ab: So wissen wir, dass Sie geantwortet haben, und können die Vorbereitung Ihres Aufenthalts abschließen.", sans_recap: "Kein Frühstück während des Aufenthalts", sans_envoyer: "Antwort senden", sans_merci: "Vielen Dank, Ihre Antwort ist gespeichert!", sans_merci2: "Wir haben notiert, dass Sie kein Frühstück wünschen. Falls Sie es sich anders überlegen, schreiben Sie uns einfach.",
     laitQ: "Bitte geben Sie die Milchmenge an.",
     titre_f: "Ihr Frühstück im Ferienhaus", titre_p: "Ihr Frühstückskorb",
     intro_f: "Wählen Sie Ihre Frühstücksangebote: Der Korb wird zur gewünschten Uhrzeit am Eingang des Ferienhauses abgestellt. Kaffee, Tee und Zucker stehen im Ferienhaus unbegrenzt zur Verfügung.",
@@ -218,6 +220,7 @@ export const T = {
   en: {
     buffet_q: "How would you like to have your breakfast?", buffet_panier: "A basket left at the studio entrance", buffet_salle: "At the buffet, in our breakfast room, between 8 and 10 am",
     buffet_note: "Lovely! The buffet will be waiting for you in the breakfast room between 8 and 10 am. Just let us know by sending this form.", buffet_recap: "Buffet in the breakfast room, between 8 and 10 am",
+    sans_q: "You would rather not have breakfast?", sans_c: "We will not be having breakfast during our stay", sans_note: "Noted! Simply send this form: we will know you have replied and can finalise the preparation of your stay.", sans_recap: "No breakfast during the stay", sans_envoyer: "Send my reply", sans_merci: "Thank you, your reply has been saved!", sans_merci2: "We have noted that you will not be having breakfast. If you change your mind, just write to us.",
     laitQ: "Please choose how much milk you would like.",
     titre_f: "Your breakfasts at the house", titre_p: "Your breakfast basket",
     intro_f: "Choose your breakfast packages: the basket is left at the entrance of the house at the time of your choice. Coffee, tea and sugar are available at will in the house.",
@@ -255,21 +258,22 @@ const MAILS = {
   fr: { su_f: "Vos petits-déjeuners au Domaine La Grange", su_p: "Votre panier petit-déjeuner au Domaine La Grange", titre: "Votre petit-déjeuner", du: "Du", au: "au",
     intro_f: ["Nous nous réjouissons de vous accueillir au Domaine La Grange.", "Pour bien commencer vos journées, commandez vos petits-déjeuners : ils sont déposés en panier à l'entrée du gîte, à l'heure de votre choix."],
     intro_p: ["Nous nous réjouissons de vous accueillir au Domaine La Grange.", "Votre petit-déjeuner est compris dans votre séjour : composez votre panier selon vos envies, il vous attendra à l'entrée à l'heure de votre choix."],
-    bouton_f: "Commander mes petits-déjeuners", bouton_p: "Composer mon panier", duree: "Quelques minutes suffisent.", fin: "À très bientôt au Domaine La Grange.", sign: "Roxane et Amaury" },
+    bouton_f: "Commander mes petits-déjeuners", bouton_p: "Composer mon panier", duree: "Quelques minutes suffisent.", sans_f: "Vous ne souhaitez finalement pas de petit-déjeuner ? Cochez simplement la case prévue en haut du formulaire et envoyez-le : nous serons informés et pourrons finaliser la préparation de votre contrat.", fin: "À très bientôt au Domaine La Grange.", sign: "Roxane et Amaury" },
   de: { su_f: "Ihr Frühstück im Domaine La Grange", su_p: "Ihr Frühstückskorb im Domaine La Grange", titre: "Ihr Frühstück", du: "Vom", au: "bis",
     intro_f: ["Wir freuen uns, Sie im Domaine La Grange begrüßen zu dürfen.", "Für einen guten Start in den Tag bestellen Sie Ihr Frühstück: Es wird als Korb zur gewünschten Uhrzeit am Eingang des Ferienhauses abgestellt."],
     intro_p: ["Wir freuen uns, Sie im Domaine La Grange begrüßen zu dürfen.", "Ihr Frühstück ist im Aufenthalt inbegriffen: Stellen Sie Ihren Korb nach Ihren Wünschen zusammen, er erwartet Sie zur gewünschten Uhrzeit am Eingang."],
-    bouton_f: "Frühstück bestellen", bouton_p: "Korb zusammenstellen", duree: "Das dauert nur wenige Minuten.", fin: "Bis bald im Domaine La Grange.", sign: "Roxane und Amaury" },
+    bouton_f: "Frühstück bestellen", bouton_p: "Korb zusammenstellen", duree: "Das dauert nur wenige Minuten.", sans_f: "Sie möchten doch kein Frühstück? Kreuzen Sie einfach das Kästchen oben im Formular an und senden Sie es ab: So sind wir informiert und können die Vorbereitung Ihres Mietvertrags abschließen.", fin: "Bis bald im Domaine La Grange.", sign: "Roxane und Amaury" },
   en: { su_f: "Your breakfasts at Domaine La Grange", su_p: "Your breakfast basket at Domaine La Grange", titre: "Your breakfast", du: "From", au: "to",
     intro_f: ["We look forward to welcoming you to Domaine La Grange.", "To start your days well, order your breakfasts: they are left in a basket at the entrance of the house, at the time of your choice."],
     intro_p: ["We look forward to welcoming you to Domaine La Grange.", "Your breakfast is included in your stay: put together your basket as you like, and it will be waiting at the entrance at the time of your choice."],
-    bouton_f: "Order my breakfasts", bouton_p: "Put together my basket", duree: "It only takes a few minutes.", fin: "See you soon at Domaine La Grange.", sign: "Roxane and Amaury" }
+    bouton_f: "Order my breakfasts", bouton_p: "Put together my basket", duree: "It only takes a few minutes.", sans_f: "Decided not to have breakfast after all? Simply tick the box at the top of the form and send it: we will be informed and can finalise the preparation of your rental contract.", fin: "See you soon at Domaine La Grange.", sign: "Roxane and Amaury" }
 };
 export function mailPdj(l, { type, salut, logement, arr, dep, lien, logo }) {
   const M = MAILS[l] || MAILS.fr, d = s => s ? s.split("-").reverse().join("/") : "", p = type === "panier" ? "_p" : "_f";
   const e = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const intro = M["intro" + p], bt = M["bouton" + p], dates = `${M.du} ${d(arr)} ${M.au} ${d(dep)}`;
-  const txt = [salut, "", ...intro, "", `${logement} · ${dates}`, "", `${bt} : ${lien}`, M.duree, "", M.fin, M.sign].join("\n");
+  const sans = type === "panier" ? "" : M.sans_f;
+  const txt = [salut, "", ...intro, "", `${logement} · ${dates}`, "", `${bt} : ${lien}`, M.duree, ...(sans ? ["", sans] : []), "", M.fin, M.sign].join("\n");
   const B = "#a16c40", G = "Georgia,'Times New Roman',serif", LINE = "#e8d8c9";
   const P = (x, st = "") => `<p style="margin:0 0 14px;${st}">${x}</p>`;
   const HR = `<div style="border-top:1px solid ${LINE};margin:30px auto 0;width:70%;font-size:0;line-height:0">&nbsp;</div>`;
@@ -283,6 +287,6 @@ export function mailPdj(l, { type, salut, logement, arr, dep, lien, logo }) {
 <tr><td style="padding:18px 32px 0"><div style="border-top:1px solid ${B};font-size:0;line-height:0">&nbsp;</div></td></tr>
 <tr><td style="padding:24px 32px 6px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${P(`<b style="font-size:18px">${e(salut)}</b>`)}${P("<b>" + intro.map(e).join("<br>") + "</b>", "margin:0")}</td></tr>
 ${img ? `<tr><td style="padding:22px 32px 22px;text-align:center">${img}</td></tr>` : `<tr><td style="padding:12px 0"></td></tr>`}
-<tr><td style="padding:0 32px 30px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${carte}${bouton}${P(e(M.duree), "font-size:14px;font-style:italic")}${HR}${P(e(M.fin), "margin-top:24px;font-weight:bold")}${P(e(M.sign), "margin:0")}</td></tr></table>`;
+<tr><td style="padding:0 32px 30px;text-align:center;font-family:${G};font-size:17px;line-height:1.6;color:${B}">${carte}${bouton}${P(e(M.duree), "font-size:14px;font-style:italic")}${sans ? P(e(sans), "font-size:15px;margin:6px 0 0") : ""}${HR}${P(e(M.fin), "margin-top:24px;font-weight:bold")}${P(e(M.sign), "margin:0")}</td></tr></table>`;
   return { su: M["su" + p], html, txt };
 }
