@@ -1,6 +1,7 @@
 -- Réservation de l'espace détente (L'Inspiration) par les clients des chambres : à appliquer une fois
 -- (et à nouveau si ce fichier change : il remplace les fonctions).
 -- Page publique espace-detente.html (lien du livret d'accueil), sans compte ni code.
+-- Chambres : Automobile, Train, Textile (pas la chambre Jouet ni L'Onirique, demande d'Amaury 13/12/2026).
 -- Créneaux d'1 h, 30 min de nettoyage entre deux : 8h30, 10h, 11h30 … 23h30 (fin 0h30).
 -- Option 2 h 30 = deux créneaux qui se suivent (supplément 20 € par personne, réglé sur place).
 -- Données : records, collection « spa_creneaux » :
@@ -69,7 +70,7 @@ begin
      or (du = 150 and vs > 510 + 810)
      or length(trim(coalesce(r->>'nom', ''))) < 2 or coalesce(r->>'email', '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
      or length(regexp_replace(coalesce(r->>'tel', ''), '\D', '', 'g')) < 6
-     or coalesce(r->>'ch', '') not in ('Auto', 'Train', 'Textile', 'Jouet', 'Onirique')
+     or coalesce(r->>'ch', '') not in ('Auto', 'Train', 'Textile')
      or coalesce((r->>'n')::int, 0) not between 1 and 4
      or coalesce(r->>'temp', '') not in ('65', '70', '80', '90', 'non')
   then return '{"ok":false,"err":"invalide"}'; end if;

@@ -6,8 +6,10 @@ export const PREMIER = 510, PAS = 90, NB = 11, NETTOYAGE = 30, SUPP = 20, MAX_PE
 export const hm = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 export const mn = h => { const [a, b] = String(h || "").split(":").map(Number); return isNaN(a) ? null : a * 60 + (b || 0); };
 export const CRENEAUX = Array.from({ length: NB }, (_, k) => PREMIER + PAS * k);
-export const CHAMBRES = [["Auto", "Automobile"], ["Train", "Train"], ["Textile", "Textile"], ["Jouet", "Jouet"], ["Onirique", "L'Onirique"]];
-export const nomChambre = id => (CHAMBRES.find(c => c[0] === id) || [, id || ""])[1];
+/* chambres qui ont accès à l'espace détente (pas la chambre Jouet ni L'Onirique) */
+export const CHAMBRES = [["Auto", "Automobile"], ["Train", "Train"], ["Textile", "Textile"]];
+const AUTRES = [["Jouet", "Jouet"], ["Onirique", "L'Onirique"]];
+export const nomChambre = id => ([...CHAMBRES, ...AUTRES].find(c => c[0] === id) || [, id || ""])[1];
 /* Day Spa qui occupent l'espace détente */
 export const SPA_INSPIRATION = f => f === "express" || f === "relaxation";
 /* fin en minutes (après minuit : + 24 h) */
