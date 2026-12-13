@@ -3,7 +3,7 @@
    Pas de compte : fonctions supabase/espace-detente.sql (spa_dispo, spa_reserver, spa_lire, spa_annuler).
    espace-detente.html?apercu affiche un exemple sans rien enregistrer. */
 import { CONFIG } from "./config.js";
-import { CRENEAUX, PAS, SUPP, MAX_PERS, CHAMBRES, hm, mn } from "./spa/creneaux.js";
+import { CRENEAUX, PAS, MAX_PERS, CHAMBRES, hm, mn } from "./spa/creneaux.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,8 +18,9 @@ const T = {
   fr: {
     titre: "Espace détente", sous: "L'Inspiration · sauna et spa privatisés",
     intro: "Réservez un moment rien que pour vous dans l'espace détente de L'Inspiration. L'espace est privatisé pour votre chambre pendant votre créneau.",
-    regles: ["Créneau d'1 h, compris dans votre séjour.", "Envie de plus ? 2 h 30 selon disponibilité, supplément de 20 € par personne, à régler sur place.", "Une réservation par chambre et par jour, jusqu'à 1 h avant le créneau."],
-    jour: "Choisissez le jour", duree: "Durée", d60: "1 h", d60s: "compris", d150: "2 h 30", d150s: "+ 20 € / pers.",
+    regles: ["Créneau d'1 h, compris dans votre séjour.", "Envie de plus ? 2 h 30 possible sur demande, selon disponibilité (supplément de 20 € par personne, à régler sur place).", "Une réservation par chambre et par jour, jusqu'à 1 h avant le créneau."],
+    jour: "Choisissez le jour", duree: "Durée", d60: "1 h", d60s: "compris", d150q: "Je souhaiterais 2 h 30 (supplément 20 € / pers.), selon disponibilité", d150n: "Nous vous confirmons au plus vite si c'est possible. Votre créneau d'1 h reste réservé dans tous les cas.",
+    mailEnv: "Un e-mail de confirmation vous a été envoyé, avec un rappel 30 minutes avant.",
     heure: "Choisissez l'heure", aucun: "Plus de créneau libre ce jour-là. Essayez un autre jour.", aucun150: "Pas de créneau de 2 h 30 libre ce jour-là. Essayez 1 h ou un autre jour.",
     libres: n => n ? `${n} libre${n > 1 ? "s" : ""}` : "complet", vous: "Vos coordonnées",
     ch: "Votre chambre", choisir: "Choisir…", nom: "Nom", email: "E-mail", tel: "Téléphone", n: "Nombre de personnes",
@@ -37,8 +38,9 @@ const T = {
   de: {
     titre: "Wellnessbereich", sous: "L'Inspiration · Sauna und Whirlpool privat",
     intro: "Reservieren Sie einen Moment nur für sich im Wellnessbereich von L'Inspiration. Während Ihrer Zeit ist der Bereich ausschließlich für Ihr Zimmer reserviert.",
-    regles: ["1 Stunde, im Aufenthalt inbegriffen.", "Lust auf mehr? 2 ½ Stunden je nach Verfügbarkeit, Aufpreis 20 € pro Person, vor Ort zu zahlen.", "Eine Reservierung pro Zimmer und Tag, bis spätestens 1 Stunde vorher."],
-    jour: "Wählen Sie den Tag", duree: "Dauer", d60: "1 Std.", d60s: "inklusive", d150: "2 ½ Std.", d150s: "+ 20 € / Pers.",
+    regles: ["1 Stunde, im Aufenthalt inbegriffen.", "Lust auf mehr? 2 ½ Stunden auf Anfrage, je nach Verfügbarkeit (Aufpreis 20 € pro Person, vor Ort zu zahlen).", "Eine Reservierung pro Zimmer und Tag, bis spätestens 1 Stunde vorher."],
+    jour: "Wählen Sie den Tag", duree: "Dauer", d60: "1 Std.", d60s: "inklusive", d150q: "Ich hätte gern 2 ½ Stunden (Aufpreis 20 € / Pers.), je nach Verfügbarkeit", d150n: "Wir bestätigen Ihnen so bald wie möglich, ob es frei ist. Ihre 1 Stunde bleibt auf jeden Fall reserviert.",
+    mailEnv: "Sie haben eine Bestätigung per E-Mail erhalten, mit einer Erinnerung 30 Minuten vorher.",
     heure: "Wählen Sie die Uhrzeit", aucun: "An diesem Tag ist nichts mehr frei. Bitte wählen Sie einen anderen Tag.", aucun150: "An diesem Tag sind keine 2 ½ Stunden frei. Wählen Sie 1 Std. oder einen anderen Tag.",
     libres: n => n ? `${n} frei` : "ausgebucht", vous: "Ihre Angaben",
     ch: "Ihr Zimmer", choisir: "Bitte wählen…", nom: "Name", email: "E-Mail", tel: "Telefon", n: "Anzahl Personen",
@@ -56,8 +58,9 @@ const T = {
   en: {
     titre: "Relaxation area", sous: "L'Inspiration · private sauna and hot tub",
     intro: "Book some time just for you in the relaxation area of L'Inspiration. The area is private to your room during your slot.",
-    regles: ["1-hour slot, included in your stay.", "Fancy longer? 2½ hours subject to availability, €20 extra per person, payable on site.", "One booking per room per day, up to 1 hour before the slot."],
-    jour: "Choose the day", duree: "Duration", d60: "1 hour", d60s: "included", d150: "2½ hours", d150s: "+ €20 / person",
+    regles: ["1-hour slot, included in your stay.", "Fancy longer? 2½ hours on request, subject to availability (€20 extra per person, payable on site).", "One booking per room per day, up to 1 hour before the slot."],
+    jour: "Choose the day", duree: "Duration", d60: "1 hour", d60s: "included", d150q: "I would like 2½ hours (€20 extra / person), subject to availability", d150n: "We'll confirm as soon as possible. Your 1-hour slot stays booked either way.",
+    mailEnv: "A confirmation email has been sent to you, with a reminder 30 minutes before.",
     heure: "Choose the time", aucun: "No free slot left that day. Please try another day.", aucun150: "No 2½-hour slot free that day. Try 1 hour or another day.",
     libres: n => n ? `${n} free` : "full", vous: "Your details",
     ch: "Your room", choisir: "Choose…", nom: "Name", email: "Email", tel: "Phone", n: "Number of people",
@@ -141,8 +144,6 @@ function draw() {
     <section class="card"><h2>${esc(t("jour"))}</h2>
       <div class="jours" id="jours">${jours.map(d => { const n = departs(d).length, x = new Date(d + "T12:00:00");
         return `<button type="button" data-d="${d}" aria-pressed="${d === jour}" class="${n ? "" : "full"}"><span class="w">${esc(x.toLocaleDateString(loc(), { weekday: "short" }).replace(".", ""))}</span><span class="n">${x.getDate()}</span><span class="m">${esc(x.toLocaleDateString(loc(), { month: "short" }).replace(".", ""))}</span><span class="c">${esc(t("libres")(n))}</span></button>`; }).join("")}</div>
-      <div class="q"><div class="ql" style="font-weight:600;font-size:14px;margin-bottom:8px">${esc(t("duree"))}</div>
-        <div class="yn"><label><input type="radio" name="duree" value="60" ${R.duree === 60 ? "checked" : ""}> ${esc(t("d60"))} <small>${esc(t("d60s"))}</small></label><label><input type="radio" name="duree" value="150" ${R.duree === 150 ? "checked" : ""}> ${esc(t("d150"))} <small>${esc(t("d150s"))}</small></label></div></div>
     </section>
     <section class="card${err.h1 ? " invalid" : ""}" id="secH"><h2>${esc(t("heure"))} <span class="muted small" style="font-weight:500">· ${esc(dateL(jour))}</span></h2>
       ${libres.length ? `<div class="slots">${libres.map(h => { const e = hm(mn(h) + R.duree); return `<button type="button" data-h="${h}" aria-pressed="${h === R.h1}">${esc(heure(h))} – ${esc(heure(e))}</button>`; }).join("")}</div>`
@@ -162,7 +163,7 @@ function draw() {
         <div class="g">${t("guide").map(([a, b]) => `<b>${esc(a)}</b> : ${esc(b)}`).join(" · ")}</div>
         ${err.temp ? `<p class="err" style="margin:0">${esc(t("oblig"))}</p>` : ""}</div>
       <label class="f">${esc(t("note"))}<input type="text" id="note" maxlength="300" value="${esc(R.note || "")}"></label>
-      ${R.duree === 150 ? `<div class="tot"><span>${esc(t("supp"))}</span><span>${R.n} × ${SUPP} € = ${R.n * SUPP} €</span></div>` : ""}
+      <label class="check" style="align-items:flex-start"><input type="checkbox" id="d150" ${R.demande150 ? "checked" : ""}> <span>${esc(t("d150q"))}${R.demande150 ? `<br><span class="muted small">${esc(t("d150n"))}</span>` : ""}</span></label>
     </section>
     ${err.gen ? `<p class="err" style="margin-top:14px">${esc(err.gen)}</p>` : ""}
     <button class="btn send" type="submit">${esc(t("reserver"))}</button>
@@ -172,13 +173,12 @@ function draw() {
   const sel = $("#jours [aria-pressed=true]"); if (sel) sel.scrollIntoView({ block: "nearest", inline: "center" });
   $("#jours").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b) return; collect(); jour = b.dataset.d; R.h1 = null; delete err.h1; draw(); mesResas(); };
   document.querySelectorAll(".slots button").forEach(b => b.onclick = () => { collect(); R.h1 = b.dataset.h; delete err.h1; draw(); mesResas(); });
-  document.querySelectorAll("input[name=duree]").forEach(i => i.onchange = () => { collect(); R.duree = +i.value; if (R.h1 && !departs(jour).includes(R.h1)) R.h1 = null; draw(); mesResas(); });
-  $("#n").onchange = () => { collect(); if (R.duree === 150) { draw(); mesResas(); } };
+  $("#d150").onchange = () => { collect(); draw(); mesResas(); };
   $("#f").onsubmit = envoyer;
 }
 function collect() {
   if (!$("#f")) return;
-  R.ch = $("#ch").value; R.n = +$("#n").value; R.nom = $("#nom").value.trim(); R.tel = $("#tel").value.trim(); R.email = $("#email").value.trim(); R.note = $("#note").value.trim();
+  R.ch = $("#ch").value; R.n = +$("#n").value; R.nom = $("#nom").value.trim(); R.tel = $("#tel").value.trim(); R.email = $("#email").value.trim(); R.note = $("#note").value.trim(); R.demande150 = $("#d150").checked;
   R.temp = document.querySelector("input[name=temp]:checked")?.value || "";
 }
 
@@ -189,7 +189,7 @@ async function envoyer(e) {
   if (R.tel.replace(/\D/g, "").length < 6) err.tel = 1; if (!R.temp) err.temp = 1;
   if (Object.keys(err).length) { draw(); mesResas(); document.querySelector(".invalid")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   const btn = $(".send"); btn.disabled = true; btn.textContent = t("envoi");
-  const C = { date: jour, h1: R.h1, duree: R.duree, ch: R.ch, nom: R.nom, email: R.email, tel: R.tel, n: R.n, temp: R.temp, note: R.note };
+  const C = { date: jour, h1: R.h1, duree: R.duree, ch: R.ch, nom: R.nom, email: R.email, tel: R.tel, n: R.n, temp: R.temp, note: R.note, demande150: !!R.demande150 };
   let res;
   if (APERCU) res = { ok: true, token: "apercu" };
   else {
@@ -209,8 +209,9 @@ function merci(r) {
   const u = lien(r.token);
   $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div>
     <p style="font-size:17px;font-weight:600;margin:6px 0">${esc(dateL(r.date))}<br>${esc(plage(r))}</p>
-    <p class="muted">${esc(nomCh(r.ch))} · ${R.n} ${esc(t("pers"))}${R.duree === 150 ? ` · ${esc(t("supp"))} : ${R.n * SUPP} €` : ""}</p>
-    <p class="muted">${esc(t("merci2"))}</p>
+    <p class="muted">${esc(nomCh(r.ch))} · ${R.n} ${esc(t("pers"))}</p>
+    ${R.demande150 ? `<p class="muted">${esc(t("d150n"))}</p>` : ""}
+    <p class="muted">${esc(t("merci2"))} ${esc(t("mailEnv"))}</p>
     <p class="small" style="margin-top:16px">${esc(t("garder"))}<a class="lien" href="${esc(u)}">${esc(u)}</a></p>
     <button class="btn ghost" type="button" id="again" style="margin-top:14px">${esc(t("nouvelle"))}</button></div><p class="foot">${esc(t("contact"))}</p>`;
   bindLangs(() => merci(r));

@@ -3,7 +3,10 @@
 -- Page publique espace-detente.html (lien du livret d'accueil), sans compte ni code.
 -- Chambres : Automobile, Train, Textile (pas la chambre Jouet ni L'Onirique, demande d'Amaury 13/12/2026).
 -- Créneaux d'1 h, 30 min de nettoyage entre deux : 8h30, 10h, 11h30 … 23h30 (fin 0h30).
--- Option 2 h 30 = deux créneaux qui se suivent (supplément 20 € par personne, réglé sur place).
+-- 2 h 30 (deux créneaux qui se suivent, supplément 20 €/pers. sur place) : seulement sur demande. Le client réserve 1 h
+-- et coche « demande150 » ; la gestion passe la réservation en 2 h 30 depuis l'appli.
+-- Mails au client (fonction mail-spa, boîte contact@la-grange.alsace) : confirmation, modification, annulation,
+-- rappel 30 min avant (tâche pg_cron toutes les 5 minutes).
 -- Données : records, collection « spa_creneaux » :
 --   type « client » : réservation d'un client (date, h1, h2, ch, nom, email, tel, n, temp, duree, token, statut ok|annule)
 --   type « ferme »  : créneau ou journée fermé(e) à la main dans l'appli
@@ -62,7 +65,7 @@ $$;
 -- Réponse : { ok: true, token } ou { ok: false, err: "pris" | "chambre" | "delai" | "invalide" }
 create or replace function public.spa_reserver(r jsonb, l text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare d text := r->>'date'; vs int := public.spa_min(r->>'h1'); du int := coalesce((r->>'duree')::int, 60);
+declare d text := r->>'date'; vs int := public.spa_min(r->>'h1'); du int := 60;  -- 2 h 30 : seulement sur demande, passée à la main par la gestion
         ve int; tok text := replace(gen_random_uuid()::text, '-', ''); h2 text;
 begin
   if r is null or jsonb_typeof(r) <> 'object' or length(r::text) > 4000 then return '{"ok":false,"err":"invalide"}'; end if;
@@ -89,7 +92,7 @@ begin
     'type', 'client', 'date', d, 'h1', r->>'h1', 'h2', h2, 'duree', du, 'ch', r->>'ch',
     'nom', left(trim(r->>'nom'), 80), 'email', left(trim(r->>'email'), 120), 'tel', left(trim(r->>'tel'), 30),
     'n', (r->>'n')::int, 'temp', r->>'temp', 'supp', case when du = 150 then 20 * (r->>'n')::int else 0 end,
-    'note', left(coalesce(r->>'note', ''), 500),
+    'note', left(coalesce(r->>'note', ''), 500), 'demande150', coalesce((r->>'demande150')::boolean, false),
     'token', tok, 'statut', 'ok', 'lang', case when l in ('fr', 'de', 'en') then l else 'fr' end,
     'creeLe', to_char(public.spa_maintenant(), 'YYYY-MM-DD"T"HH24:MI')), null);
   return jsonb_build_object('ok', true, 'token', tok);
@@ -99,7 +102,7 @@ end $$;
 create or replace function public.spa_lire(t text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('date', data->>'date', 'h1', data->>'h1', 'h2', data->>'h2', 'duree', data->'duree', 'ch', data->>'ch',
-                            'nom', data->>'nom', 'n', data->'n', 'supp', data->'supp', 'statut', data->>'statut', 'lang', data->>'lang',
+                            'nom', data->>'nom', 'n', data->'n', 'supp', data->'supp', 'statut', data->>'statut', 'lang', data->>'lang', 'demande150', data->'demande150',
                             'passe', ((data->>'date')::date + make_interval(mins => public.spa_min(data->>'h1'))) < public.spa_maintenant())
     from public.records where col = 'spa_creneaux' and length(coalesce(t, '')) >= 24 and id = 'sc-' || t limit 1
 $$;
@@ -126,26 +129,58 @@ grant execute on function public.spa_reserver(jsonb, text) to anon, authenticate
 grant execute on function public.spa_lire(text) to anon, authenticated;
 grant execute on function public.spa_annuler(text) to anon, authenticated;
 
--- Notification sur le téléphone des comptes Gestion : nouvelle réservation, annulation par le client
--- (même fonction notify-menage que le planning ménage, voir push.sql)
+-- Notification sur le téléphone des comptes Gestion (nouvelle réservation, annulation par le client) : fonction notify-menage.
+-- Mails au client : fonction mail-spa (confirmation, modification de l'horaire, annulation).
 create or replace function public.notify_spa() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare k text;
+declare k text; quoi text;
 begin
   if new.col <> 'spa_creneaux' or new.data->>'type' <> 'client' then return new; end if;
-  if tg_op = 'UPDATE' and not (coalesce(old.data->>'statut', 'ok') <> 'annule' and new.data->>'statut' = 'annule' and new.data->>'annulePar' = 'client') then return new; end if;
+  if tg_op = 'INSERT' then quoi := 'confirmation';
+  elsif coalesce(old.data->>'statut', 'ok') <> 'annule' and new.data->>'statut' = 'annule' then quoi := 'annulation';
+  elsif new.data->>'statut' <> 'annule' and (old.data->>'h1', old.data->>'h2', old.data->>'date') is distinct from (new.data->>'h1', new.data->>'h2', new.data->>'date') then quoi := 'modification';
+  else return new; end if;
   select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
   if k is null then return new; end if;
+  if quoi = 'confirmation' or (quoi = 'annulation' and new.data->>'annulePar' = 'client') then
+    perform net.http_post(
+      url := 'https://vfynbidhiuohprbkgebp.supabase.co/functions/v1/notify-menage',
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k),
+      body := jsonb_build_object('kind', 'spa', 'op', tg_op, 'new', new.data - 'token', 'actor', auth.uid()));
+  end if;
   perform net.http_post(
-    url := 'https://vfynbidhiuohprbkgebp.supabase.co/functions/v1/notify-menage',
+    url := 'https://vfynbidhiuohprbkgebp.supabase.co/functions/v1/mail-spa',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k),
-    body := jsonb_build_object('kind', 'spa', 'op', tg_op, 'new', new.data - 'token', 'actor', auth.uid())
-  );
+    body := jsonb_build_object('quoi', quoi, 'id', new.id));
   return new;
 exception when others then
-  return new;  -- une notification ratée ne doit jamais bloquer la réservation
+  return new;  -- une notification ou un mail raté ne doit jamais bloquer la réservation
 end $$;
 revoke execute on function public.notify_spa() from public, anon, authenticated;
 drop trigger if exists records_notify_spa on public.records;
 create trigger records_notify_spa after insert or update on public.records
   for each row execute function public.notify_spa();
+
+-- Rappel 30 min avant : toutes les 5 minutes, mail-spa envoie les rappels dus (une seule fois par réservation)
+create extension if not exists pg_cron;
+create or replace function public.spa_rappels() returns void
+language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
+  if k is null then return; end if;
+  -- rien à faire s'il n'y a pas de réservation aujourd'hui dans les 40 prochaines minutes sans rappel
+  if not exists (select 1 from public.records
+                  where col = 'spa_creneaux' and data->>'type' = 'client' and coalesce(data->>'statut', 'ok') <> 'annule'
+                    and data->>'rappelLe' is null and data->>'date' = to_char(public.spa_maintenant(), 'YYYY-MM-DD')
+                    and public.spa_min(data->>'h1') between extract(hour from public.spa_maintenant())::int * 60 + extract(minute from public.spa_maintenant())::int
+                                                       and extract(hour from public.spa_maintenant())::int * 60 + extract(minute from public.spa_maintenant())::int + 40)
+  then return; end if;
+  perform net.http_post(
+    url := 'https://vfynbidhiuohprbkgebp.supabase.co/functions/v1/mail-spa',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-key', k),
+    body := jsonb_build_object('quoi', 'rappels'));
+end $$;
+revoke execute on function public.spa_rappels() from public, anon, authenticated;
+select cron.unschedule('spa-rappels') where exists (select 1 from cron.job where jobname = 'spa-rappels');
+select cron.schedule('spa-rappels', '*/5 * * * *', 'select public.spa_rappels()');

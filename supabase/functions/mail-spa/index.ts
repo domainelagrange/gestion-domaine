@@ -1,0 +1,110 @@
+// Mails aux clients de l'espace détente (appelée par la base, voir supabase/espace-detente.sql) :
+//   { quoi: "confirmation" | "modification" | "annulation", id }  -> un mail pour cette réservation
+//   { quoi: "rappels" }                                           -> rappels 30 min avant (tâche toutes les 5 minutes)
+// Envoi par la boîte contact@la-grange.alsace (SMTP OVH). Mot de passe : secret SMTP_PASS de la fonction.
+import nodemailer from "npm:nodemailer@6.9.16";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const FROM = "contact@la-grange.alsace";
+const PAGE = "https://domainelagrange.github.io/gestion-domaine/espace-detente.html";
+const RAPPEL_MIN = 30;
+const smtp = nodemailer.createTransport({ host: "ssl0.ovh.net", port: 465, secure: true, auth: { user: FROM, pass: Deno.env.get("SMTP_PASS") || "" } });
+
+type R = { date: string; h1: string; h2: string; duree?: number; ch: string; nom: string; email: string; n: number; temp?: string; supp?: number;
+  demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string };
+type L = "fr" | "de" | "en";
+const CH: Record<string, string> = { Auto: "Automobile", Train: "Train", Textile: "Textile", Jouet: "Jouet", Onirique: "L'Onirique" };
+const LOC = { fr: "fr-FR", de: "de-DE", en: "en-GB" };
+const T = {
+  fr: {
+    confirmation: ["Votre réservation de l'espace détente", "C'est réservé ! Nous préparons l'espace détente de L'Inspiration pour vous."],
+    modification: ["Votre réservation de l'espace détente a été modifiée", "Nous avons modifié votre réservation de l'espace détente. Voici le nouvel horaire."],
+    annulation: ["Réservation de l'espace détente annulée", "Votre réservation de l'espace détente est annulée."],
+    rappel: ["Rappel : l'espace détente vous attend", "Petit rappel : votre moment dans l'espace détente de L'Inspiration commence bientôt."],
+    bonjour: (n: string) => `Bonjour ${n},`, quand: "Quand", ch: "Chambre", pers: "Personnes", sauna: "Sauna", sansSauna: "pas de sauna",
+    supp: (e: number) => `Supplément 2 h 30 : ${e} €, à régler sur place.`, dem: "Vous avez demandé 2 h 30 : nous vous confirmons dès que possible si c'est disponible.",
+    lien: "Voir ou annuler ma réservation", nouvelle: "Réserver un autre créneau", fin: "À très bientôt,", sig: "L'équipe du Domaine La Grange",
+    h: (h: string) => h.replace(":", "h"), de: "de", a: "à"
+  },
+  de: {
+    confirmation: ["Ihre Reservierung des Wellnessbereichs", "Reserviert! Wir bereiten den Wellnessbereich von L'Inspiration für Sie vor."],
+    modification: ["Ihre Reservierung des Wellnessbereichs wurde geändert", "Wir haben Ihre Reservierung des Wellnessbereichs geändert. Hier die neue Uhrzeit."],
+    annulation: ["Reservierung des Wellnessbereichs storniert", "Ihre Reservierung des Wellnessbereichs ist storniert."],
+    rappel: ["Erinnerung: Der Wellnessbereich erwartet Sie", "Kleine Erinnerung: Ihre Zeit im Wellnessbereich von L'Inspiration beginnt bald."],
+    bonjour: (n: string) => `Guten Tag ${n},`, quand: "Wann", ch: "Zimmer", pers: "Personen", sauna: "Sauna", sansSauna: "keine Sauna",
+    supp: (e: number) => `Aufpreis 2 ½ Std.: ${e} €, vor Ort zu zahlen.`, dem: "Sie haben 2 ½ Stunden angefragt: Wir bestätigen Ihnen so bald wie möglich, ob es frei ist.",
+    lien: "Reservierung ansehen oder stornieren", nouvelle: "Weitere Zeit reservieren", fin: "Bis bald,", sig: "Ihr Team vom Domaine La Grange",
+    h: (h: string) => h + " Uhr", de: "von", a: "bis"
+  },
+  en: {
+    confirmation: ["Your relaxation area booking", "You're booked! We'll get the relaxation area of L'Inspiration ready for you."],
+    modification: ["Your relaxation area booking has been changed", "We have changed your relaxation area booking. Here is the new time."],
+    annulation: ["Relaxation area booking cancelled", "Your relaxation area booking is cancelled."],
+    rappel: ["Reminder: the relaxation area is waiting for you", "A quick reminder: your time in the relaxation area of L'Inspiration starts soon."],
+    bonjour: (n: string) => `Hello ${n},`, quand: "When", ch: "Room", pers: "People", sauna: "Sauna", sansSauna: "no sauna",
+    supp: (e: number) => `2½-hour extra: €${e}, payable on site.`, dem: "You asked for 2½ hours: we'll confirm as soon as possible whether it is available.",
+    lien: "View or cancel my booking", nouvelle: "Book another slot", fin: "See you soon,", sig: "The Domaine La Grange team",
+    h: (h: string) => h, de: "from", a: "to"
+  }
+};
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const nowParis = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, min: (+p.hour % 24) * 60 + +p.minute, stamp: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` };
+};
+const mn = (h: string) => { const [a, b] = (h || "").split(":").map(Number); return a * 60 + (b || 0); };
+
+function mail(r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
+  const l: L = (["fr", "de", "en"].includes(r.lang || "") ? r.lang : "fr") as L, t = T[l];
+  const [sujet, intro] = t[quoi];
+  const jour = new Date(r.date + "T12:00:00Z").toLocaleDateString(LOC[l], { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const quand = `${jour}, ${t.de} ${t.h(r.h1)} ${t.a} ${t.h(r.h2)}`;
+  const lien = `${PAGE}?t=${r.token}&l=${l}`;
+  const lignes: [string, string][] = [[t.quand, quand], [t.ch, CH[r.ch] || r.ch], [t.pers, String(r.n)]];
+  if (r.temp && quoi !== "annulation") lignes.push([t.sauna, r.temp === "non" ? t.sansSauna : r.temp + " °C"]);
+  const notes = quoi === "annulation" ? [] : [r.supp ? t.supp(r.supp) : "", r.demande150 && !r.supp ? t.dem : ""].filter(Boolean);
+  const bouton = quoi === "annulation" ? [t.nouvelle, `${PAGE}?l=${l}`] : [t.lien, lien];
+  const text = [t.bonjour(r.nom), "", intro, "", ...lignes.map(([a, b]) => `${a} : ${b}`), ...(notes.length ? ["", ...notes] : []), "", `${bouton[0]} : ${bouton[1]}`, "", t.fin, t.sig, FROM].join("\n");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#2A211B;max-width:560px;margin:0 auto;font-size:15px;line-height:1.5">
+    <p style="text-align:center;margin:0 0 18px"><img src="https://domainelagrange.github.io/gestion-domaine/img/logo-domaine.jpg" alt="Domaine La Grange" width="160" style="border-radius:6px"></p>
+    <p>${esc(t.bonjour(r.nom))}</p><p>${esc(intro)}</p>
+    <table style="border-collapse:collapse;margin:14px 0;width:100%;background:#F2ECE6;border-radius:10px">${lignes.map(([a, b]) => `<tr><td style="padding:8px 14px;color:#6E6157;width:34%">${esc(a)}</td><td style="padding:8px 14px;font-weight:bold">${esc(b)}</td></tr>`).join("")}</table>
+    ${notes.map((n) => `<p>${esc(n)}</p>`).join("")}
+    <p style="text-align:center;margin:22px 0"><a href="${esc(bouton[1])}" style="background:#8A5F42;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">${esc(bouton[0])}</a></p>
+    <p>${esc(t.fin)}<br>${esc(t.sig)}<br><a href="mailto:${FROM}" style="color:#8A5F42">${FROM}</a></p></div>`;
+  return { from: `Domaine La Grange <${FROM}>`, to: r.email, subject: sujet, text, html };
+}
+async function envoyer(id: string, r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
+  if (!r.email) return false;
+  await smtp.sendMail(mail(r, quoi));
+  const champ = quoi === "rappel" ? "rappelLe" : quoi === "confirmation" ? "mailConfLe" : quoi === "modification" ? "mailModifLe" : "mailAnnulLe";
+  const { data } = await sb.from("records").select("data").eq("id", id).single();
+  if (data) await sb.from("records").update({ data: { ...data.data, [champ]: nowParis().stamp } }).eq("id", id);
+  return true;
+}
+
+Deno.serve(async (req) => {
+  const { data: k } = await sb.rpc("push_config");
+  if (req.method !== "POST" || !k?.push_key || req.headers.get("x-push-key") !== k.push_key) return new Response("refusé", { status: 403 });
+  const { quoi, id } = await req.json();
+  try {
+    if (quoi === "rappels") {
+      const n = nowParis(), sent: string[] = [];
+      const { data } = await sb.from("records").select("id,data").eq("col", "spa_creneaux").eq("data->>type", "client").eq("data->>date", n.date);
+      for (const row of data || []) {
+        const r = row.data as R, dans = mn(r.h1) - n.min;
+        if (r.statut === "annule" || r.rappelLe || dans < 0 || dans > RAPPEL_MIN) continue;
+        try { if (await envoyer(row.id, r, "rappel")) sent.push(row.id); } catch (e) { console.error("rappel", row.id, (e as Error).message); }
+      }
+      return Response.json({ sent });
+    }
+    const { data } = await sb.from("records").select("data").eq("id", id).eq("col", "spa_creneaux").single();
+    if (!data || !["confirmation", "modification", "annulation"].includes(quoi)) return new Response("rien");
+    return Response.json({ sent: await envoyer(id, data.data as R, quoi) });
+  } catch (e) {
+    console.error(quoi, id, (e as Error).message);
+    return new Response("erreur", { status: 500 });
+  }
+});
