@@ -1,7 +1,8 @@
 /* Onglet Day Spa : reprise de « Confirmation Day Spa » + historique partagé des réservations */
 import { $, esc, num, eur, todayS, dateShort, dateFr, dayLong, ymd, isWE, holidayName, monthLabel, monthNav, toast, uid } from "../util.js";
 import { settings, saveSettings, DEFAULTS } from "../settings.js";
-import { CRENEAUX, NETTOYAGE, hm, mn, fin, nomChambre, SPA_INSPIRATION } from "../spa/creneaux.js";
+import { CRENEAUX, hm, mn, nomChambre } from "../spa/creneaux.js";
+import { grilleSemaine, evSpa, lundi, plusJ, semaineLbl } from "../cal/semaine.js";
 
 const C = "dayspa", DRAFT = "lagrange-dayspa-brouillon";
 const NOMS = { express: "EXPRESS", relaxation: "RELAXATION", detente: "DÉTENTE", privilege: "PRIVILÈGE" };
@@ -177,6 +178,14 @@ export default {
       <section class="sec"><h2 id="dcTitle"></h2><div id="dcList"></div></section></div></div>
     <dialog id="dsDlg"></dialog>`;
     wire(); fill(); render();
+    /* ouvert depuis le tableau de bord : calendrier à la bonne semaine, puis la fiche */
+    const o = c.opts || {};
+    if (o.fiche || o.cal) setTimeout(() => {
+      const r = o.fiche ? ctx.store.get(C, o.fiche) : o.resa ? ctx.store.get(SC, o.resa) : null;
+      if (r?.date) wk = lundi(r.date);
+      calMode = "sem"; showSub("cal");
+      if (o.fiche) openFiche(o.fiche); else if (o.resa) ouvrirResa(o.resa);
+    });
   },
   update(cols) {
     if (cols.has("*") || cols.has("config")) { S = settings().dayspa; if (!$("#reglages")?.open) fillSettings(); render(); }
@@ -346,8 +355,6 @@ function drawHist() {
 /* ---------- calendrier ---------- */
 let calM = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(), calDay = todayS();
 let calMode = (() => { try { return localStorage.getItem("lagrange-dayspa-cal") || "sem"; } catch (e) { return "sem"; } })();
-const lundi = s => { const d = new Date(s + "T12:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
-const plusJ = (s, n) => { const d = new Date(s + "T12:00"); d.setDate(d.getDate() + n); return ymd(d); };
 let wk = lundi(todayS());
 function drawCal() {
   const el = $("#dsCal"); if (!el || el.hidden) return;
@@ -375,69 +382,18 @@ function drawCal() {
     + `<p class="muted small">Point plein : Détente ou Privilège (gîte La Grange). Point vide : Express ou Relaxation (L'Inspiration).</p>`;
 }
 
-/* ---------- semaine, façon agenda : Day Spa + réservations de l'espace détente par les clients des chambres ---------- */
-const SC = "spa_creneaux", H0 = 8 * 60, H1 = 25 * 60, PXH = 46;   // de 8 h à 1 h du matin, 46 px par heure
+/* ---------- semaine, façon agenda : Day Spa + réservations de l'espace détente par les clients des chambres (grille partagée avec le tableau de bord) ---------- */
+const SC = "spa_creneaux";
 const LIEN_LIVRET = "https://domainelagrange.github.io/gestion-domaine/espace-detente.html";
-const yPx = m => (Math.max(H0, Math.min(H1, m)) - H0) / 60 * PXH;
-/* événements d'une journée : { s, e, k (gr|in|cl|fe|libre), id, t, st } */
-function evJour(d) {
-  const ev = [];
-  ctx.store.list(C).filter(r => r.date === d && r.statut !== "annule" && r.h1).forEach(r => {
-    const s = mn(r.h1), e = fin(r.h1, r.h2, num(S.dur[r.f]) || 60);
-    ev.push({ s, e, k: GRANGE(r.f) ? "gr" : "in", id: r.id, act: "open", t: (NOMS[r.f] || "Day Spa").charAt(0) + (NOMS[r.f] || "Day Spa").slice(1).toLowerCase(), st: [r.nom, r.n ? r.n + " pers." : ""].filter(Boolean).join(" · "), net: SPA_INSPIRATION(r.f) });
-  });
-  ctx.store.list(SC).filter(r => r.date === d && r.statut !== "annule" && r.h1).forEach(r => {
-    const s = mn(r.h1), e = fin(r.h1, r.h2, 60);
-    if (r.type === "ferme") ev.push({ s, e, k: "fe", id: r.id, act: "wkferme", t: "Fermé", st: r.note || "" });
-    else ev.push({ s, e, k: "cl" + (r.vuLe ? "" : " nouveau"), id: r.id, act: "wkres", t: `${r.vuLe ? "" : "Nouveau · "}${nomChambre(r.ch)}`, st: [r.nom, r.n + " pers.", r.duree === 150 ? "2 h 30" : r.demande150 ? "demande 2 h 30" : ""].filter(Boolean).join(" · "), net: true });
-  });
-  /* créneaux encore libres pour les clients (cliquer pour fermer) */
-  const now = new Date(), occ = ev.filter(x => x.k !== "gr");
-  CRENEAUX.forEach(s => {
-    const e = s + 60, quand = new Date(d + "T00:00"); quand.setMinutes(s);
-    if (quand < now) return;
-    if (occ.some(o => { const b = o.net ? NETTOYAGE : 0; return s < o.e + b && o.s < e + b; })) return;
-    ev.push({ s, e, k: "libre", t: "Libre", h: hm(s), d });
-  });
-  /* colonnes côte à côte quand des événements se chevauchent */
-  /* les créneaux libres restent à droite d'un Day Spa du gîte La Grange (autre lieu), sans le rétrécir */
-  const vrais = ev.filter(x => x.k !== "libre"), GR = 62;
-  ev.filter(x => x.k === "libre").forEach(x => { x.c = 0; x.nc = 1; if (vrais.some(o => o.k === "gr" && x.s < o.e && o.s < x.e)) x.l = [GR, 100 - GR]; });
-  vrais.sort((a, b) => a.s - b.s || b.e - a.e);
-  let grp = [], end = -1;
-  const flush = () => { const cols = []; grp.forEach(x => { let c = cols.findIndex(ce => ce <= x.s); if (c < 0) { c = cols.length; cols.push(0); } cols[c] = x.e; x.c = c; }); grp.forEach(x => x.nc = cols.length); grp = []; };
-  vrais.forEach(x => { if (x.s >= end) { flush(); end = x.e; } else end = Math.max(end, x.e); grp.push(x); }); flush();
-  vrais.forEach(x => { if (x.k === "gr" && x.nc === 1) x.l = [0, GR]; });
-  return ev;
-}
 function drawWeek() {
-  const jours = Array.from({ length: 7 }, (_, i) => plusJ(wk, i)), t = todayS();
-  const fmt = s => new Date(s + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
-  $("#wkLbl").textContent = `${fmt(jours[0])} – ${fmt(jours[6])} ${jours[6].slice(0, 4)}`;
-  const heures = Array.from({ length: (H1 - H0) / 60 }, (_, i) => H0 + i * 60);
-  const col = d => {
-    const ev = evJour(d);
-    return `<div class="wkcol${d === t ? " today" : ""}${isWE(d) ? " we" : ""}" style="height:${(H1 - H0) / 60 * PXH}px">
-      ${heures.map(h => `<i class="hl" style="top:${yPx(h)}px"></i>`).join("")}
-      ${d === t ? (m => m >= H0 && m <= H1 ? `<i class="now" style="top:${yPx(m)}px"></i>` : "")(new Date().getHours() * 60 + new Date().getMinutes()) : ""}
-      ${ev.map(x => { const top = yPx(x.s), h = Math.max(18, yPx(x.e) - top - 2), [l, w] = x.l || [x.c * 100 / x.nc, 100 / x.nc];
-        const pos = `top:${top}px;height:${h}px;left:calc(${l}% + 2px);width:calc(${w}% - 4px)`;
-        const hh = `${hfmt(hm(x.s))}–${hfmt(hm(x.e))}`;
-        if (x.k === "libre") return `<button type="button" class="wkev libre" style="${pos}" data-act="wkfree" data-d="${x.d}" data-h="${x.h}" title="Créneau libre ${hh} : cliquer pour le fermer"><span>${hh}</span></button>`;
-        return `<button type="button" class="wkev ${x.k}" style="${pos}" data-act="${x.act}" data-id="${esc(x.id)}" title="${esc(`${hh} · ${x.t}${x.st ? " · " + x.st : ""}`)}"><b>${esc(x.t)}</b><span>${hh}</span>${x.st ? `<span>${esc(x.st)}</span>` : ""}</button>`;
-      }).join("")}
-    </div>`;
-  };
-  const tete = d => { const x = new Date(d + "T12:00"), fj = ctx.store.list(SC).find(r => r.date === d && r.type === "ferme" && r.statut !== "annule" && r.jour);
-    return `<div class="wkhead${d === t ? " today" : ""}"><span class="w">${x.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</span> <b>${x.getDate()}</b>${holidayName(d) ? `<span class="fer">${esc(holidayName(d))}</span>` : ""}
-      ${d >= t ? `<button type="button" class="linkbtn wkday" data-act="${fj ? "wkferme" : "wkfermeJour"}" ${fj ? `data-id="${esc(fj.id)}"` : `data-d="${d}"`}>${fj ? "Rouvrir la journée" : "Fermer la journée"}</button>` : ""}</div>`; };
+  const t = todayS();
+  $("#wkLbl").textContent = semaineLbl(wk);
+  const tete = d => { const fj = ctx.store.list(SC).find(r => r.date === d && r.type === "ferme" && r.statut !== "annule" && r.jour);
+    return d >= t ? `<button type="button" class="linkbtn wkday" data-act="${fj ? "wkferme" : "wkfermeJour"}" ${fj ? `data-id="${esc(fj.id)}"` : `data-d="${d}"`}>${fj ? "Rouvrir la journée" : "Fermer la journée"}</button>` : ""; };
   const nouv = ctx.store.list(SC).filter(r => r.type === "client" && r.statut !== "annule" && !r.vuLe && r.date >= t).sort((a, b) => (a.date + a.h1).localeCompare(b.date + b.h1));
-  $("#dcWeek").innerHTML = (nouv.length ? `<div class="note info wknew"><b>${nouv.length} nouvelle${nouv.length > 1 ? "s" : ""} réservation${nouv.length > 1 ? "s" : ""} de l'espace détente</b> : ${nouv.map(r => `<button type="button" class="linkbtn" data-act="wkres" data-id="${esc(r.id)}">${esc(dayLong(r.date))} ${esc(hfmt(r.h1))} · ${esc(nomChambre(r.ch))} · ${esc(r.nom)}${r.demande150 && r.duree !== 150 ? " (demande 2 h 30)" : ""}</button>`).join(" · ")}</div>` : "") + `<div class="wkwrap"><div class="wk">
-      <div class="wkcorner"></div>${jours.map(tete).join("")}
-      <div class="wktimes" style="height:${(H1 - H0) / 60 * PXH}px">${heures.map(h => `<span style="top:${yPx(h)}px">${h % 1440 / 60 % 24} h</span>`).join("")}</div>
-      ${jours.map(col).join("")}
-    </div></div>
-    <p class="wkleg muted small"><span><i class="gr"></i>Day Spa gîte La Grange</span><span><i class="in"></i>Day Spa L'Inspiration</span><span><i class="cl"></i>Clients des chambres</span><span><i class="fe"></i>Fermé</span><span><i class="libre"></i>Créneau libre (cliquer pour le fermer)</span></p>`;
+  $("#dcWeek").innerHTML = (nouv.length ? `<div class="note info wknew"><b>${nouv.length} nouvelle${nouv.length > 1 ? "s" : ""} réservation${nouv.length > 1 ? "s" : ""} de l'espace détente</b> : ${nouv.map(r => `<button type="button" class="linkbtn" data-act="wkres" data-id="${esc(r.id)}">${esc(dayLong(r.date))} ${esc(hfmt(r.h1))} · ${esc(nomChambre(r.ch))} · ${esc(r.nom)}${r.demande150 && r.duree !== 150 ? " (demande 2 h 30)" : ""}</button>`).join(" · ")}</div>` : "")
+    + grilleSemaine({ wk, tete, evenements: d => evSpa(ctx.store, d, { dur: Object.fromEntries(Object.entries(S.dur || {}).map(([k, v]) => [k, num(v)])), libres: true }) })
+    + `<p class="wkleg muted small"><span><i class="gr"></i>Day Spa gîte La Grange</span><span><i class="in"></i>Day Spa L'Inspiration</span><span><i class="cl"></i>Clients des chambres</span><span><i class="fe"></i>Fermé</span><span><i class="libre"></i>Créneau libre (cliquer pour le fermer)</span></p>`;
 }
 function dlgSimple(titre, corps, actions) {
   fiche = null; const d = $("#dsDlg");
