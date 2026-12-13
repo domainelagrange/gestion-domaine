@@ -307,5 +307,19 @@ table.t.ct .linkbtn{padding:0;font-size:inherit;text-align:left;text-decoration:
 .wkleg i.fe{background:#9a918a} .wkleg i.libre{border:1.5px dashed var(--muted)}
 .wkev.cl.nouveau{box-shadow:0 0 0 2px var(--surface),0 0 0 4px #E0A100;animation:wkpulse 1.6s ease-in-out 3}
 @keyframes wkpulse{50%{box-shadow:0 0 0 2px var(--surface),0 0 0 6px #E0A10088}}
+/* tableau de bord : ligne des arrivées au-dessus des heures, ménage dans la grille */
+.wkbandlbl{font-size:10px;font-weight:700;color:var(--muted);padding:8px 3px 0;text-align:right;border-bottom:1px solid var(--line);line-height:1.1}
+.wkband{border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 3px;display:flex;flex-direction:column;gap:3px;min-height:34px}
+.wkband.we{background:color-mix(in srgb,var(--sunk) 45%,transparent)}
+.wkband.today{background:color-mix(in srgb,var(--accent-soft) 45%,transparent)}
+.wkarr{border:0;border-radius:7px;padding:3px 6px;text-align:left;font-size:11.5px;line-height:1.25;display:flex;flex-direction:column;cursor:pointer;color:#fff;box-shadow:0 1px 2px #0002}
+.wkarr b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wkarr span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92}
+.wkarr.gite{background:#B0701A}
+.wkarr.ch{background:#6F5DB0}
+.wkarr:hover{filter:brightness(1.06)}
+.wkev.me{background:#5E6B78}
+.wkev.me.libre-men{background:#fff;color:#5E6B78;border:1.5px solid #5E6B78;box-shadow:none}
+.wkleg i.arr-g{background:#B0701A} .wkleg i.arr-c{background:#6F5DB0} .wkleg i.me{background:#5E6B78}
 .wknew{margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
 .wknew .linkbtn{padding:0}
