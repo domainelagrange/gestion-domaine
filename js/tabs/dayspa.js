@@ -2,6 +2,8 @@
 import { $, esc, num, eur, todayS, dateShort, dateFr, dayLong, ymd, isWE, holidayName, monthLabel, monthNav, toast, uid } from "../util.js";
 import { settings, saveSettings, DEFAULTS } from "../settings.js";
 import { CRENEAUX, hm, mn, nomChambre } from "../spa/creneaux.js";
+import { spaParMois } from "../ca/calc.js";
+import { params as caParams } from "../ca/data.js";
 import { grilleSemaine, evSpa, lundi, plusJ, semaineLbl } from "../cal/semaine.js";
 
 const C = "dayspa", DRAFT = "lagrange-dayspa-brouillon";
@@ -343,13 +345,27 @@ function drawHist() {
   const aNoter = passe.filter(r => r.statut !== "annule" && !etat(r).old && etat(r).reste > 0.005);
   const row = r => `<tr class="click" data-act="open" data-id="${r.id}"><td>${dateShort(r.date)} ${esc(r.h1 || "")}</td><td>${esc(r.nom || "")}</td><td>${esc(NOMS[r.f] || "")}</td><td class="r num">${r.n}</td><td class="r num">${eur(r.total)}</td>
     <td>${pillPay(r)}</td><td>${pillStatut(r)}</td></tr>`;
-  const table = (list, empty) => list.length ? `<div class="tablewrap"><table class="t"><thead><tr>${HCOLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="hsort" data-k="${k}" aria-sort="${hsort?.k === k ? (hsort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${hsort?.k === k ? (hsort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>` : `<div class="card empty">${empty}</div>`;
   const tri = list => { if (!hsort) return list; const { k, dir } = hsort, f = HSORT[k], vide = v => v === "" || v == null;
     return [...list].sort((a, b) => { const x = f(a), y = f(b); if (vide(x) !== vide(y)) return vide(x) ? 1 : -1;
       return dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { sensitivity: "base", numeric: true })); }); };
+  /* regroupement par mois : en-tête avec le nombre, le total des tarifs et (passés) le CA net HT, mêmes règles que l'onglet CA */
+  const P = caParams(ctx.store), bonsL = ctx.store.list("bons");
+  const caMois = list => { const m = list[0].date.slice(0, 7); return spaParMois(list, P, +m.slice(0, 4), bonsL)[+m.slice(5, 7) - 1]; };
+  const parMois = list => { const g = new Map(); for (const r of list) { const k = (r.date || "").slice(0, 7) || "—"; if (!g.has(k)) g.set(k, []); g.get(k).push(r); } return [...g]; };
+  const moisLbl = k => { const l = /^\d{4}-\d{2}$/.test(k) ? monthLabel(new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1)) : "Sans date"; return l[0].toUpperCase() + l.slice(1); };
+  const groupes = (list, passe, empty) => {
+    if (!list.length) return `<div class="card empty">${empty}</div>`;
+    const body = parMois(list).map(([k, rs]) => {
+      const ok = rs.filter(r => r.statut !== "annule"), tot = ok.reduce((a, r) => a + (Number(r.total) || 0), 0), ann = rs.length - ok.length;
+      const info = [`${ok.length} Day Spa${ann ? ` · ${ann} annulé${ann > 1 ? "s" : ""}` : ""}`, passe ? `tarifs ${eur(tot)}` : `total prévu ${eur(tot)}`];
+      if (passe && k !== "—") info.push(`<b>CA net ${eur(caMois(rs))} HT</b>`);
+      return `<tr class="mgrp"><td colspan="7" style="background:var(--sunk);font-weight:700;padding-top:10px;padding-bottom:10px">${moisLbl(k)} <span class="muted small" style="font-weight:500;margin-left:8px">${info.join(" · ")}</span></td></tr>${tri(rs).map(row).join("")}`;
+    }).join("");
+    return `<div class="tablewrap"><table class="t"><thead><tr>${HCOLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="hsort" data-k="${k}" aria-sort="${hsort?.k === k ? (hsort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${hsort?.k === k ? (hsort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+  };
   el.innerHTML = `<div class="sec">${aNoter.length ? `<p class="note">${aNoter.length} Day Spa passé${aNoter.length > 1 ? "s ont" : " a"} encore un reste à payer : ouvrez-le${aNoter.length > 1 ? "s" : ""} pour noter le paiement.</p>` : ""}
-    <h2>À venir</h2>${table(tri(avenir), "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${table(tri(passe).slice(0, 600), "Rien pour l'instant.")}
-    <p class="muted small">Cliquez sur une ligne pour ouvrir la fiche : paiements, modification, annulation.</p></div>`;
+    <h2>À venir</h2>${groupes(avenir, false, "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${groupes(passe, true, "Rien pour l'instant.")}
+    <p class="muted small">Cliquez sur une ligne pour ouvrir la fiche : paiements, modification, annulation. CA net : hors TVA, part payée par un bon prestation ou un bon offert retirée, acompte gardé des annulations compris (comme dans l'onglet Chiffre d'affaires).</p></div>`;
 }
 
 /* ---------- calendrier ---------- */
