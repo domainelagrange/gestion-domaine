@@ -2,6 +2,7 @@
 //  - prestation proposée  -> intervenant(e)s (ou la personne à qui elle est attribuée)
 //  - prestation prise     -> comptes Gestion
 //  - prestation libérée   -> comptes Gestion, et intervenant(e)s si elle est à venir
+//  - espace détente (voir supabase/espace-detente.sql) : réservation ou annulation par un client -> comptes Gestion
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -29,14 +30,14 @@ async function usersWithRole(role: string) {
   const { data } = await sb.from("members").select("user_id").eq("role", role);
   return (data || []).map((m) => m.user_id as string);
 }
-async function send(userIds: string[], title: string, body: string, actor?: string | null) {
+async function send(userIds: string[], title: string, body: string, actor?: string | null, url = "./#menage", tag = "menage") {
   const ids = [...new Set(userIds)].filter((u) => u && u !== actor);
   if (!ids.length) return 0;
   const { data: subs } = await sb.from("push_subs").select("endpoint,sub").in("user_id", ids);
   let n = 0;
   for (const s of subs || []) {
     try {
-      await webpush.sendNotification(s.sub, JSON.stringify({ title, body, url: "./#menage", tag: "menage" }), { TTL: 86400 });
+      await webpush.sendNotification(s.sub, JSON.stringify({ title, body, url, tag }), { TTL: 86400 });
       n++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
@@ -50,7 +51,9 @@ async function send(userIds: string[], title: string, body: string, actor?: stri
 Deno.serve(async (req) => {
   const k = await loadKeys();
   if (req.method !== "POST" || !k.push_key || req.headers.get("x-push-key") !== k.push_key) return new Response("refusé", { status: 403 });
-  const { op, old, new: cur, actor } = await req.json() as { op: string; old: Req | null; new: Req; actor: string | null };
+  const payload = await req.json();
+  if (payload.kind === "spa") return spa(payload);
+  const { op, old, new: cur, actor } = payload as { op: string; old: Req | null; new: Req; actor: string | null };
   const future = (cur.date || "") >= today();
   let n = 0;
   if (op === "INSERT") {
@@ -68,3 +71,15 @@ Deno.serve(async (req) => {
   }
   return new Response(JSON.stringify({ sent: n }), { headers: { "Content-Type": "application/json" } });
 });
+
+/* Espace détente : réservation d'un client des chambres, ou annulation par le client */
+const CH: Record<string, string> = { Auto: "chambre Automobile", Train: "chambre Train", Textile: "chambre Textile", Jouet: "chambre Jouet", Onirique: "L'Onirique" };
+async function spa({ op, new: r }: { op: string; new: { date?: string; h1?: string; h2?: string; ch?: string; nom?: string; n?: number; duree?: number } }) {
+  const d = new Date((r.date || "") + "T12:00:00Z");
+  const day = isNaN(+d) ? (r.date || "") : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const body = [`${day}, ${(r.h1 || "").replace(":", "h")}–${(r.h2 || "").replace(":", "h")}`, [r.nom, CH[r.ch || ""] || r.ch].filter(Boolean).join(", "),
+    `${r.n || 1} pers.${r.duree === 150 ? " · 2 h 30" : ""}`].join(" · ");
+  const title = op === "INSERT" ? "Espace détente réservé" : "Espace détente annulé par le client";
+  const n = await send(await usersWithRole("gestion"), title, body, null, "./#dayspa", "spa");
+  return new Response(JSON.stringify({ sent: n }), { headers: { "Content-Type": "application/json" } });
+}
