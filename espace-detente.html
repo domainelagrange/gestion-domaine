@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Domaine La Grange · Espace détente</title>
+<meta name="theme-color" content="#95694B">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  body{background:var(--bg)}
+  .fc{max-width:680px;margin:0 auto;padding:22px 16px 60px}
+  .fc-top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+  .fc-top img{width:150px;height:auto;border-radius:8px}
+  .langs{display:flex;gap:4px;background:var(--sunk);padding:4px;border-radius:12px}
+  .langs button{border:0;background:none;padding:7px 11px;border-radius:9px;font-weight:700;color:var(--muted);font-size:13.5px}
+  .langs button[aria-pressed="true"]{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px #0002}
+  .hero{position:relative;border-radius:18px;overflow:hidden;min-height:210px;display:flex;align-items:flex-end;background:linear-gradient(135deg,#c89b72,#95694B);box-shadow:0 6px 22px #4a2c1426}
+  .hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0000 25%,#2a160bcc 100%)}
+  .hero-t{position:relative;z-index:1;padding:20px 20px 18px;color:#fff;width:100%}
+  .hero h1{color:#fff;font-size:28px;text-shadow:0 2px 10px #0006;margin:0}
+  .hero p{margin:6px 0 0;font-weight:600;text-shadow:0 1px 6px #0007}
+  @media (max-width:520px){.hero{min-height:190px}.hero h1{font-size:23px}}
+  .fc .intro{margin:16px 2px 0;font-size:15.5px}
+  .fc .intro ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:14.5px;line-height:1.55}
+  .fc section.card{margin-top:16px;display:flex;flex-direction:column;gap:14px}
+  .fc section h2{font-size:18px;margin:0}
+  .fc label.f{color:var(--ink)}
+  .fc label.f small{color:var(--muted);font-weight:500}
+  .jours{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity}
+  .jours button{flex:0 0 auto;scroll-snap-align:start;min-width:68px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--ink)}
+  .jours button .w{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase}
+  .jours button .n{font-family:var(--f-display);font-size:21px;font-weight:700;line-height:1.1}
+  .jours button .m{font-size:12px;color:var(--muted)}
+  .jours button .c{font-size:11px;font-weight:700;color:var(--accent);margin-top:2px}
+  .jours button.full{opacity:.45}
+  .jours button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+  .jours button[aria-pressed="true"] .w,.jours button[aria-pressed="true"] .m,.jours button[aria-pressed="true"] .c{color:#fff}
+  .yn{display:flex;gap:8px;flex-wrap:wrap}
+  .yn label{display:flex;align-items:center;gap:8px;padding:9px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:600;background:var(--bg)}
+  .yn label small{font-weight:500;color:var(--muted)}
+  .yn label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+  .yn input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+  .slots button{border:1px solid var(--line);background:var(--bg);border-radius:11px;padding:11px 8px;font-weight:700;font-size:15px;color:var(--ink)}
+  .slots button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+  .slots button:disabled{opacity:.4;text-decoration:line-through;cursor:not-allowed}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:520px){.grid2{grid-template-columns:1fr}}
+  .temps{display:flex;flex-direction:column;gap:6px}
+  .temps .g{font-size:13px;color:var(--muted)}
+  .tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-weight:700}
+  .err{color:var(--danger);font-size:13px;font-weight:600}
+  .invalid input,.invalid select,.invalid .yn label{border-color:var(--danger)!important}
+  .fc .send{margin-top:20px;width:100%;min-height:50px;font-size:16px}
+  .fc .foot{margin-top:22px;text-align:center;color:var(--muted);font-size:13px}
+  .done{text-align:center;padding:30px 22px}
+  .done .big{font-family:var(--f-display);font-size:23px;font-weight:700;margin-bottom:8px}
+  .mine{display:flex;flex-direction:column;gap:8px}
+  .mine .it{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--sunk);flex-wrap:wrap}
+  .lien{word-break:break-all;font-size:13px;background:var(--sunk);padding:8px 10px;border-radius:9px;display:block;margin-top:8px}
+</style>
+</head>
+<body>
+<main class="fc" id="fc"><div class="muted" style="padding:40px 0;text-align:center">…</div></main>
+<script type="module" src="js/espace-detente.js"></script>
+</body>
+</html>

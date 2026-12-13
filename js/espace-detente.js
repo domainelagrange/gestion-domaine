@@ -1,0 +1,253 @@
+/* Page publique : réservation de l'espace détente de L'Inspiration par les clients des chambres.
+   espace-detente.html (lien fixe du livret d'accueil) ; espace-detente.html?t=<jeton> = la réservation d'un client (voir, annuler).
+   Pas de compte : fonctions supabase/espace-detente.sql (spa_dispo, spa_reserver, spa_lire, spa_annuler).
+   espace-detente.html?apercu affiche un exemple sans rien enregistrer. */
+import { CONFIG } from "./config.js";
+import { CRENEAUX, PAS, SUPP, MAX_PERS, CHAMBRES, hm, mn } from "./spa/creneaux.js";
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const qs = new URLSearchParams(location.search);
+const APERCU = qs.has("apercu"), TOKEN = qs.get("t") || "";
+const LS = "lagrange-espace-detente";
+const JOURS = 60;
+let L = ["fr", "de", "en"].includes(qs.get("l")) ? qs.get("l") : null;
+let sb = null, dispo = {}, R = { duree: 60, n: 2, temp: "" }, jour = null, err = {}, mine = [];
+
+const T = {
+  fr: {
+    titre: "Espace détente", sous: "L'Inspiration · sauna et spa privatisés",
+    intro: "Réservez un moment rien que pour vous dans l'espace détente de L'Inspiration. L'espace est privatisé pour votre chambre pendant votre créneau.",
+    regles: ["Créneau d'1 h, compris dans votre séjour.", "Envie de plus ? 2 h 30 selon disponibilité, supplément de 20 € par personne, à régler sur place.", "Une réservation par chambre et par jour, jusqu'à 1 h avant le créneau."],
+    jour: "Choisissez le jour", duree: "Durée", d60: "1 h", d60s: "compris", d150: "2 h 30", d150s: "+ 20 € / pers.",
+    heure: "Choisissez l'heure", aucun: "Plus de créneau libre ce jour-là. Essayez un autre jour.", aucun150: "Pas de créneau de 2 h 30 libre ce jour-là. Essayez 1 h ou un autre jour.",
+    libres: n => n ? `${n} libre${n > 1 ? "s" : ""}` : "complet", vous: "Vos coordonnées",
+    ch: "Votre chambre", choisir: "Choisir…", nom: "Nom", email: "E-mail", tel: "Téléphone", n: "Nombre de personnes",
+    temp: "Température souhaitée pour le sauna", guide: [["65–70 °C", "première expérience ou personne peu habituée"], ["80 °C", "pratique occasionnelle"], ["90 °C", "habitué du sauna"]], sans: "Pas de sauna",
+    note: "Un petit mot (facultatif)", supp: "Supplément à régler sur place", reserver: "Réserver", envoi: "Réservation…",
+    oblig: "À remplir", choisirH: "Choisissez une heure.",
+    e_pris: "Désolé, ce créneau vient d'être réservé. Choisissez-en un autre.", e_chambre: "Votre chambre a déjà une réservation ce jour-là. Pour la changer, annulez-la d'abord (lien ci-dessous ou dans votre confirmation).",
+    e_delai: "Ce créneau n'est plus réservable (au plus tard 1 h avant).", e_autre: "La réservation n'a pas pu être enregistrée. Réessayez ou contactez-nous.",
+    merci: "C'est réservé !", merci2: "Nous préparons l'espace détente pour vous.", garder: "Gardez ce lien pour retrouver ou annuler votre réservation :",
+    vos: "Vos réservations", annuler: "Annuler", annulerOk: "Confirmer l'annulation", annulee: "Réservation annulée.", passee: "Créneau passé.",
+    nouvelle: "Réserver un autre créneau", invalide: "Ce lien de réservation n'est pas valable.", erreur: "La page n'a pas pu se charger. Vérifiez votre connexion et réessayez.",
+    contact: "Une question ? Contactez-nous : contact@la-grange.alsace", pers: "pers.", le: "le", de: "de", a: "à",
+    apercu: "Aperçu : rien n'est enregistré."
+  },
+  de: {
+    titre: "Wellnessbereich", sous: "L'Inspiration · Sauna und Whirlpool privat",
+    intro: "Reservieren Sie einen Moment nur für sich im Wellnessbereich von L'Inspiration. Während Ihrer Zeit ist der Bereich ausschließlich für Ihr Zimmer reserviert.",
+    regles: ["1 Stunde, im Aufenthalt inbegriffen.", "Lust auf mehr? 2 ½ Stunden je nach Verfügbarkeit, Aufpreis 20 € pro Person, vor Ort zu zahlen.", "Eine Reservierung pro Zimmer und Tag, bis spätestens 1 Stunde vorher."],
+    jour: "Wählen Sie den Tag", duree: "Dauer", d60: "1 Std.", d60s: "inklusive", d150: "2 ½ Std.", d150s: "+ 20 € / Pers.",
+    heure: "Wählen Sie die Uhrzeit", aucun: "An diesem Tag ist nichts mehr frei. Bitte wählen Sie einen anderen Tag.", aucun150: "An diesem Tag sind keine 2 ½ Stunden frei. Wählen Sie 1 Std. oder einen anderen Tag.",
+    libres: n => n ? `${n} frei` : "ausgebucht", vous: "Ihre Angaben",
+    ch: "Ihr Zimmer", choisir: "Bitte wählen…", nom: "Name", email: "E-Mail", tel: "Telefon", n: "Anzahl Personen",
+    temp: "Gewünschte Saunatemperatur", guide: [["65–70 °C", "erstes Mal oder wenig Erfahrung"], ["80 °C", "gelegentlich"], ["90 °C", "Sauna-Kenner"]], sans: "Keine Sauna",
+    note: "Eine Nachricht (optional)", supp: "Aufpreis vor Ort zu zahlen", reserver: "Reservieren", envoi: "Reservierung…",
+    oblig: "Pflichtfeld", choisirH: "Bitte wählen Sie eine Uhrzeit.",
+    e_pris: "Leider wurde diese Zeit gerade reserviert. Bitte wählen Sie eine andere.", e_chambre: "Ihr Zimmer hat an diesem Tag bereits eine Reservierung. Um sie zu ändern, stornieren Sie sie zuerst (Link unten oder in Ihrer Bestätigung).",
+    e_delai: "Diese Zeit kann nicht mehr reserviert werden (spätestens 1 Stunde vorher).", e_autre: "Die Reservierung konnte nicht gespeichert werden. Bitte erneut versuchen oder uns kontaktieren.",
+    merci: "Reserviert!", merci2: "Wir bereiten den Wellnessbereich für Sie vor.", garder: "Bewahren Sie diesen Link auf, um Ihre Reservierung wiederzufinden oder zu stornieren:",
+    vos: "Ihre Reservierungen", annuler: "Stornieren", annulerOk: "Stornierung bestätigen", annulee: "Reservierung storniert.", passee: "Termin vorbei.",
+    nouvelle: "Weitere Zeit reservieren", invalide: "Dieser Reservierungslink ist ungültig.", erreur: "Die Seite konnte nicht geladen werden. Bitte prüfen Sie Ihre Verbindung.",
+    contact: "Fragen? Kontakt: contact@la-grange.alsace", pers: "Pers.", le: "am", de: "von", a: "bis",
+    apercu: "Vorschau: es wird nichts gespeichert."
+  },
+  en: {
+    titre: "Relaxation area", sous: "L'Inspiration · private sauna and hot tub",
+    intro: "Book some time just for you in the relaxation area of L'Inspiration. The area is private to your room during your slot.",
+    regles: ["1-hour slot, included in your stay.", "Fancy longer? 2½ hours subject to availability, €20 extra per person, payable on site.", "One booking per room per day, up to 1 hour before the slot."],
+    jour: "Choose the day", duree: "Duration", d60: "1 hour", d60s: "included", d150: "2½ hours", d150s: "+ €20 / person",
+    heure: "Choose the time", aucun: "No free slot left that day. Please try another day.", aucun150: "No 2½-hour slot free that day. Try 1 hour or another day.",
+    libres: n => n ? `${n} free` : "full", vous: "Your details",
+    ch: "Your room", choisir: "Choose…", nom: "Name", email: "Email", tel: "Phone", n: "Number of people",
+    temp: "Preferred sauna temperature", guide: [["65–70 °C", "first time or not used to it"], ["80 °C", "occasional"], ["90 °C", "sauna regular"]], sans: "No sauna",
+    note: "A note (optional)", supp: "Extra charge payable on site", reserver: "Book", envoi: "Booking…",
+    oblig: "Required", choisirH: "Please choose a time.",
+    e_pris: "Sorry, this slot has just been booked. Please choose another one.", e_chambre: "Your room already has a booking that day. To change it, cancel it first (link below or in your confirmation).",
+    e_delai: "This slot can no longer be booked (1 hour notice at the latest).", e_autre: "The booking could not be saved. Please try again or contact us.",
+    merci: "You're booked!", merci2: "We'll get the relaxation area ready for you.", garder: "Keep this link to find or cancel your booking:",
+    vos: "Your bookings", annuler: "Cancel", annulerOk: "Confirm cancellation", annulee: "Booking cancelled.", passee: "Slot over.",
+    nouvelle: "Book another slot", invalide: "This booking link is not valid.", erreur: "The page could not load. Please check your connection and try again.",
+    contact: "Any question? Contact us: contact@la-grange.alsace", pers: "people", le: "on", de: "from", a: "to",
+    apercu: "Preview: nothing is saved."
+  }
+};
+const LANGS = [["fr", "FR"], ["de", "DE"], ["en", "EN"]];
+const t = k => T[L][k];
+const loc = () => ({ fr: "fr-FR", de: "de-DE", en: "en-GB" }[L]);
+const langNav = () => { const n = (navigator.language || "fr").slice(0, 2); return ["fr", "de", "en"].includes(n) ? n : "en"; };
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+const dateL = s => new Date(s + "T12:00:00").toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long" });
+const heure = h => L === "en" ? h : L === "de" ? h + " Uhr" : h.replace(":", "h");
+const plage = r => `${heure(r.h1)} – ${heure(r.h2)}`;
+const lien = tok => `${location.origin}${location.pathname}?t=${tok}&l=${L}`;
+const nomCh = id => (CHAMBRES.find(c => c[0] === id) || [, id])[1];
+
+/* créneaux de départ possibles pour la durée choisie */
+function departs(d) {
+  const libres = new Set(dispo[d] || []);
+  return CRENEAUX.map(hm).filter(h => libres.has(h) && (R.duree === 60 || libres.has(hm(mn(h) + PAS))));
+}
+
+async function start() {
+  L = L || langNav();
+  mine = (() => { try { return JSON.parse(localStorage.getItem(LS) || "[]"); } catch (e) { return []; } })();
+  if (APERCU) {
+    for (let i = 0; i < 20; i++) dispo[plus(i)] = CRENEAUX.map(hm).filter((h, k) => i === 0 ? k > 6 : (k + i) % 4 !== 1);
+  } else {
+    try {
+      const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+      sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, { auth: { persistSession: false } });
+      if (TOKEN) return voir(TOKEN);
+      await charger();
+    } catch (e) { console.error(e); return fatal("erreur"); }
+  }
+  jour = Object.keys(dispo).sort().find(d => departs(d).length) || plus(0);
+  draw();
+  mesResas();
+}
+async function charger() {
+  const { data, error } = await sb.rpc("spa_dispo", { d1: plus(0), d2: plus(JOURS) });
+  if (error) throw error;
+  dispo = data || {};
+}
+
+function head() {
+  return `<div class="fc-top"><img src="img/logo-domaine.jpg" alt="Domaine La Grange, Ungersheim">
+    <div class="langs" role="group" aria-label="Langue / Sprache / Language">${LANGS.map(([k, n]) => `<button type="button" data-l="${k}" aria-pressed="${k === L}" lang="${k}">${n}</button>`).join("")}</div></div>`;
+}
+function bindLangs(redraw) {
+  document.documentElement.lang = L;
+  document.querySelectorAll(".langs button").forEach(b => b.onclick = () => { collect(); L = b.dataset.l; redraw(); });
+}
+function fatal(k) {
+  $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("titre"))}</div><p class="muted">${esc(t(k))}</p><p class="muted small">${esc(t("contact"))}</p></div>`;
+  bindLangs(() => fatal(k));
+}
+const hero = () => `<header class="hero"><img class="hero-img" src="img/photo-relaxation.jpg" alt="" onerror="this.remove()"><div class="hero-t"><h1>${esc(t("titre"))}</h1><p>${esc(t("sous"))}</p></div></header>`;
+
+function draw() {
+  const jours = Array.from({ length: JOURS + 1 }, (_, i) => plus(i)).filter(d => APERCU ? dispo[d] : true);
+  const libres = departs(jour);
+  const opt = (v, cur, lab) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(lab)}</option>`;
+  const fe = k => err[k] ? ` class="f invalid"` : ` class="f"`;
+  $("#fc").innerHTML = head() + hero()
+    + (APERCU ? `<p class="note info" style="margin-top:14px">${esc(t("apercu"))}</p>` : "")
+    + `<div class="intro"><p style="margin:0">${esc(t("intro"))}</p><ul>${t("regles").map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>
+    <div id="mine"></div>
+    <form id="f" novalidate>
+    <section class="card"><h2>${esc(t("jour"))}</h2>
+      <div class="jours" id="jours">${jours.map(d => { const n = departs(d).length, x = new Date(d + "T12:00:00");
+        return `<button type="button" data-d="${d}" aria-pressed="${d === jour}" class="${n ? "" : "full"}"><span class="w">${esc(x.toLocaleDateString(loc(), { weekday: "short" }).replace(".", ""))}</span><span class="n">${x.getDate()}</span><span class="m">${esc(x.toLocaleDateString(loc(), { month: "short" }).replace(".", ""))}</span><span class="c">${esc(t("libres")(n))}</span></button>`; }).join("")}</div>
+      <div class="q"><div class="ql" style="font-weight:600;font-size:14px;margin-bottom:8px">${esc(t("duree"))}</div>
+        <div class="yn"><label><input type="radio" name="duree" value="60" ${R.duree === 60 ? "checked" : ""}> ${esc(t("d60"))} <small>${esc(t("d60s"))}</small></label><label><input type="radio" name="duree" value="150" ${R.duree === 150 ? "checked" : ""}> ${esc(t("d150"))} <small>${esc(t("d150s"))}</small></label></div></div>
+    </section>
+    <section class="card${err.h1 ? " invalid" : ""}" id="secH"><h2>${esc(t("heure"))} <span class="muted small" style="font-weight:500">· ${esc(dateL(jour))}</span></h2>
+      ${libres.length ? `<div class="slots">${libres.map(h => { const e = hm(mn(h) + R.duree); return `<button type="button" data-h="${h}" aria-pressed="${h === R.h1}">${esc(heure(h))} – ${esc(heure(e))}</button>`; }).join("")}</div>`
+        : `<p class="muted" style="margin:0">${esc(t(R.duree === 150 && (dispo[jour] || []).length ? "aucun150" : "aucun"))}</p>`}
+      ${err.h1 ? `<p class="err" style="margin:0">${esc(err.h1)}</p>` : ""}
+    </section>
+    <section class="card"><h2>${esc(t("vous"))}</h2>
+      <div class="grid2">
+        <label${fe("ch")}>${esc(t("ch"))}<select id="ch"><option value="">${esc(t("choisir"))}</option>${CHAMBRES.map(([id, n]) => opt(id, R.ch, n)).join("")}</select></label>
+        <label${fe("n")}>${esc(t("n"))}<select id="n">${Array.from({ length: MAX_PERS }, (_, i) => opt(String(i + 1), String(R.n), String(i + 1))).join("")}</select></label>
+        <label${fe("nom")}>${esc(t("nom"))}<input type="text" id="nom" autocomplete="name" value="${esc(R.nom || "")}"></label>
+        <label${fe("tel")}>${esc(t("tel"))}<input type="tel" id="tel" autocomplete="tel" value="${esc(R.tel || "")}"></label>
+        <label${fe("email")} style="grid-column:1/-1">${esc(t("email"))}<input type="email" id="email" autocomplete="email" value="${esc(R.email || "")}"></label>
+      </div>
+      <div class="temps${err.temp ? " invalid" : ""}"><div style="font-weight:600;font-size:14px">${esc(t("temp"))}</div>
+        <div class="yn">${["65", "70", "80", "90"].map(v => `<label><input type="radio" name="temp" value="${v}" ${R.temp === v ? "checked" : ""}> ${v} °C</label>`).join("")}<label><input type="radio" name="temp" value="non" ${R.temp === "non" ? "checked" : ""}> ${esc(t("sans"))}</label></div>
+        <div class="g">${t("guide").map(([a, b]) => `<b>${esc(a)}</b> : ${esc(b)}`).join(" · ")}</div>
+        ${err.temp ? `<p class="err" style="margin:0">${esc(t("oblig"))}</p>` : ""}</div>
+      <label class="f">${esc(t("note"))}<input type="text" id="note" maxlength="300" value="${esc(R.note || "")}"></label>
+      ${R.duree === 150 ? `<div class="tot"><span>${esc(t("supp"))}</span><span>${R.n} × ${SUPP} € = ${R.n * SUPP} €</span></div>` : ""}
+    </section>
+    ${err.gen ? `<p class="err" style="margin-top:14px">${esc(err.gen)}</p>` : ""}
+    <button class="btn send" type="submit">${esc(t("reserver"))}</button>
+    </form>
+    <p class="foot">${esc(t("contact"))}</p>`;
+  bindLangs(() => { draw(); mesResas(); });
+  const sel = $("#jours [aria-pressed=true]"); if (sel) sel.scrollIntoView({ block: "nearest", inline: "center" });
+  $("#jours").onclick = e => { const b = e.target.closest("button[data-d]"); if (!b) return; collect(); jour = b.dataset.d; R.h1 = null; delete err.h1; draw(); mesResas(); };
+  document.querySelectorAll(".slots button").forEach(b => b.onclick = () => { collect(); R.h1 = b.dataset.h; delete err.h1; draw(); mesResas(); });
+  document.querySelectorAll("input[name=duree]").forEach(i => i.onchange = () => { collect(); R.duree = +i.value; if (R.h1 && !departs(jour).includes(R.h1)) R.h1 = null; draw(); mesResas(); });
+  $("#n").onchange = () => { collect(); if (R.duree === 150) { draw(); mesResas(); } };
+  $("#f").onsubmit = envoyer;
+}
+function collect() {
+  if (!$("#f")) return;
+  R.ch = $("#ch").value; R.n = +$("#n").value; R.nom = $("#nom").value.trim(); R.tel = $("#tel").value.trim(); R.email = $("#email").value.trim(); R.note = $("#note").value.trim();
+  R.temp = document.querySelector("input[name=temp]:checked")?.value || "";
+}
+
+async function envoyer(e) {
+  e.preventDefault(); collect(); err = {};
+  if (!R.h1) err.h1 = t("choisirH");
+  if (!R.ch) err.ch = 1; if (R.nom.length < 2) err.nom = 1; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(R.email)) err.email = 1;
+  if (R.tel.replace(/\D/g, "").length < 6) err.tel = 1; if (!R.temp) err.temp = 1;
+  if (Object.keys(err).length) { draw(); mesResas(); document.querySelector(".invalid")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  const btn = $(".send"); btn.disabled = true; btn.textContent = t("envoi");
+  const C = { date: jour, h1: R.h1, duree: R.duree, ch: R.ch, nom: R.nom, email: R.email, tel: R.tel, n: R.n, temp: R.temp, note: R.note };
+  let res;
+  if (APERCU) res = { ok: true, token: "apercu" };
+  else {
+    try { const { data, error } = await sb.rpc("spa_reserver", { r: C, l: L }); if (error) throw error; res = data; }
+    catch (x) { console.error(x); res = { ok: false, err: "autre" }; }
+  }
+  if (!res?.ok) {
+    err.gen = t("e_" + (["pris", "chambre", "delai"].includes(res?.err) ? res.err : "autre"));
+    if (res?.err === "pris" || res?.err === "delai") { R.h1 = null; try { await charger(); } catch (x) { } }
+    draw(); mesResas(); return;
+  }
+  const r = { token: res.token, date: jour, h1: R.h1, h2: hm(mn(R.h1) + R.duree), ch: R.ch };
+  if (!APERCU) { mine = [r, ...mine.filter(m => m.token !== r.token)].slice(0, 10); try { localStorage.setItem(LS, JSON.stringify(mine)); } catch (x) { } }
+  merci(r);
+}
+function merci(r) {
+  const u = lien(r.token);
+  $("#fc").innerHTML = head() + `<div class="card done"><div class="big">${esc(t("merci"))}</div>
+    <p style="font-size:17px;font-weight:600;margin:6px 0">${esc(dateL(r.date))}<br>${esc(plage(r))}</p>
+    <p class="muted">${esc(nomCh(r.ch))} · ${R.n} ${esc(t("pers"))}${R.duree === 150 ? ` · ${esc(t("supp"))} : ${R.n * SUPP} €` : ""}</p>
+    <p class="muted">${esc(t("merci2"))}</p>
+    <p class="small" style="margin-top:16px">${esc(t("garder"))}<a class="lien" href="${esc(u)}">${esc(u)}</a></p>
+    <button class="btn ghost" type="button" id="again" style="margin-top:14px">${esc(t("nouvelle"))}</button></div><p class="foot">${esc(t("contact"))}</p>`;
+  bindLangs(() => merci(r));
+  $("#again").onclick = async () => { R.h1 = null; err = {}; if (!APERCU) try { await charger(); } catch (x) { } draw(); mesResas(); };
+}
+
+/* réservations faites depuis cet appareil (annulables tant que le créneau n'est pas passé) */
+async function mesResas() {
+  const box = $("#mine"); if (!box || !sb || !mine.length) return;
+  const today = plus(0), list = [];
+  for (const m of mine.filter(m => m.date >= today)) {
+    try { const { data } = await sb.rpc("spa_lire", { t: m.token }); if (data && data.statut !== "annule" && !data.passe) list.push({ ...data, token: m.token }); } catch (e) { }
+  }
+  if (!list.length || !$("#mine")) return;
+  $("#mine").innerHTML = `<section class="card"><h2>${esc(t("vos"))}</h2><div class="mine">${list.map(r => `<div class="it"><span><b>${esc(dateL(r.date))}</b> · ${esc(plage(r))}<br><span class="muted small">${esc(nomCh(r.ch))} · ${r.n} ${esc(t("pers"))}</span></span><a class="btn sm line" href="${esc(lien(r.token))}">${esc(t("annuler"))}…</a></div>`).join("")}</div></section>`;
+}
+
+/* lien personnel : voir, annuler */
+async function voir(tok, confirmer) {
+  let r;
+  try { const { data, error } = await sb.rpc("spa_lire", { t: tok }); if (error) throw error; r = data; } catch (e) { console.error(e); return fatal("erreur"); }
+  if (!r) return fatal("invalide");
+  if (!qs.get("l") && ["fr", "de", "en"].includes(r.lang)) L = r.lang;
+  const etat = r.statut === "annule" ? t("annulee") : r.passe ? t("passee") : "";
+  $("#fc").innerHTML = head() + hero() + `<div class="card done" style="margin-top:16px"><div class="big">${esc(dateL(r.date))}</div>
+    <p style="font-size:17px;font-weight:600;margin:0 0 6px">${esc(plage(r))}</p>
+    <p class="muted">${esc(r.nom)} · ${esc(nomCh(r.ch))} · ${r.n} ${esc(t("pers"))}${r.supp ? ` · ${esc(t("supp"))} : ${r.supp} €` : ""}</p>
+    ${etat ? `<p class="note" style="margin-top:12px">${esc(etat)}</p>` : `<button class="btn ${confirmer ? "danger" : "line"}" type="button" id="ann" style="margin-top:14px">${esc(t(confirmer ? "annulerOk" : "annuler"))}</button>`}
+    <p style="margin-top:16px"><a class="btn ghost" href="${esc(location.pathname)}?l=${L}">${esc(t("nouvelle"))}</a></p></div><p class="foot">${esc(t("contact"))}</p>`;
+  bindLangs(() => voir(tok, confirmer));
+  const b = $("#ann");
+  if (b) b.onclick = async () => {
+    if (!confirmer) return voir(tok, true);
+    b.disabled = true;
+    try { const { data } = await sb.rpc("spa_annuler", { t: tok }); if (!data) throw new Error("refus"); } catch (e) { console.error(e); }
+    voir(tok);
+  };
+}
+
+start();
