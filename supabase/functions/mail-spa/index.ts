@@ -1,8 +1,8 @@
 // Mails aux clients de l'espace détente (appelée par la base, voir supabase/espace-detente.sql) :
 //   { quoi: "confirmation" | "modification" | "annulation", id }  -> un mail pour cette réservation
 //   { quoi: "rappels" }                                           -> rappels 30 min avant (tâche toutes les 5 minutes)
-// Envoi par la boîte contact@la-grange.alsace (SMTP OVH). Mot de passe : secret SMTP_PASS de la fonction.
-// Nouvelle réservation ou annulation par le client : un mail récapitulatif part aussi vers contact@ pour l'équipe.
+// Envoi par Gmail (voir plus bas), réponses vers contact@la-grange.alsace.
+// Nouvelle réservation ou annulation par le client : un mail récapitulatif part aussi vers la boîte de l'équipe.
 import nodemailer from "npm:nodemailer@6.9.16";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -10,7 +10,13 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const FROM = "contact@la-grange.alsace";
 const PAGE = "https://domainelagrange.github.io/gestion-domaine/espace-detente.html";
 const RAPPEL_MIN = 30;
-const smtp = nodemailer.createTransport({ host: "ssl0.ovh.net", port: 465, secure: true, auth: { user: FROM, pass: Deno.env.get("SMTP_PASS") || "" } });
+/* Envoi par Gmail (boîte lagrange.ungersheim, mot de passe d'application : secret GMAIL_APP_PASS), réponses vers contact@.
+   Le SMTP OVH accepte les mails automatiques puis les retient sans prévenir (constaté le 13/12/2026) : il ne sert que si GMAIL_APP_PASS est absent. */
+const GMAIL = "lagrange.ungersheim@gmail.com", GPASS = (Deno.env.get("GMAIL_APP_PASS") || "").replace(/\s/g, "");
+const SENDER = GPASS ? GMAIL : FROM, EQUIPE = GPASS ? GMAIL : FROM;
+const smtp = GPASS
+  ? nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: GMAIL, pass: GPASS } })
+  : nodemailer.createTransport({ host: "ssl0.ovh.net", port: 465, secure: true, auth: { user: FROM, pass: Deno.env.get("SMTP_PASS") || "" } });
 
 type R = { date: string; h1: string; h2: string; duree?: number; ch: string; nom: string; email: string; n: number; temp?: string; supp?: number;
   demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string; tel?: string; note?: string; annulePar?: string };
@@ -75,7 +81,7 @@ function mail(r: R, quoi: "confirmation" | "modification" | "annulation" | "rapp
     ${notes.map((n) => `<p>${esc(n)}</p>`).join("")}
     <p style="text-align:center;margin:22px 0"><a href="${esc(bouton[1])}" style="background:#8A5F42;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">${esc(bouton[0])}</a></p>
     <p>${esc(t.fin)}<br>${esc(t.sig)}<br><a href="mailto:${FROM}" style="color:#8A5F42">${FROM}</a></p></div>`;
-  return { from: `Domaine La Grange <${FROM}>`, to: r.email, subject: sujet, text, html };
+  return { from: `Domaine La Grange <${SENDER}>`, replyTo: FROM, to: r.email, subject: sujet, text, html };
 }
 /* récapitulatif pour l'équipe (en français) */
 function mailEquipe(r: R, quoi: "confirmation" | "annulation") {
@@ -86,16 +92,19 @@ function mailEquipe(r: R, quoi: "confirmation" | "annulation") {
   if (r.note) lignes.push(["Petit mot", r.note]);
   const sujet = (quoi === "confirmation" ? "Nouvelle réservation espace détente" : "Annulation par le client · espace détente") + ` · ${jour} ${r.h1.replace(":", "h")} · ${CH[r.ch] || r.ch}`;
   const app = "https://domainelagrange.github.io/gestion-domaine/#dayspa";
-  return { from: `Domaine La Grange <${FROM}>`, to: FROM, replyTo: r.email, subject: sujet,
+  return { from: `Domaine La Grange <${SENDER}>`, to: EQUIPE, replyTo: r.email, subject: sujet,
     text: [...lignes.map(([a, b]) => `${a} : ${b}`), "", `Ouvrir le calendrier : ${app}`].join("\n"),
     html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#2A211B"><table style="border-collapse:collapse">${lignes.map(([a, b]) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6157">${esc(a)}</td><td style="padding:4px 0;font-weight:bold">${esc(b)}</td></tr>`).join("")}</table><p><a href="${app}" style="color:#8A5F42">Ouvrir le calendrier</a></p></div>` };
 }
+/* compte rendu du serveur SMTP (renvoyé à la base, visible dans net._http_response) */
+const trace: string[] = [];
+const resume = (i: { accepted?: unknown[]; rejected?: unknown[]; response?: string }) => JSON.stringify({ ok: i.accepted?.length || 0, refus: i.rejected?.length || 0, rep: i.response });
 async function envoyer(id: string, r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
   if (quoi === "confirmation" || (quoi === "annulation" && r.annulePar === "client")) {
-    try { await smtp.sendMail(mailEquipe(r, quoi)); } catch (e) { console.error("mail équipe", id, (e as Error).message); }
+    try { trace.push("équipe " + resume(await smtp.sendMail(mailEquipe(r, quoi)))); } catch (e) { trace.push("équipe ERREUR " + (e as Error).message); }
   }
   if (!r.email) return false;
-  await smtp.sendMail(mail(r, quoi));
+  trace.push("client " + resume(await smtp.sendMail(mail(r, quoi))));
   const champ = quoi === "rappel" ? "rappelLe" : quoi === "confirmation" ? "mailConfLe" : quoi === "modification" ? "mailModifLe" : "mailAnnulLe";
   const { data } = await sb.from("records").select("data").eq("id", id).single();
   if (data) await sb.from("records").update({ data: { ...data.data, [champ]: nowParis().stamp } }).eq("id", id);
@@ -119,9 +128,12 @@ Deno.serve(async (req) => {
     }
     const { data } = await sb.from("records").select("data").eq("id", id).eq("col", "spa_creneaux").single();
     if (!data || !["confirmation", "modification", "annulation"].includes(quoi)) return new Response("rien");
-    return Response.json({ sent: await envoyer(id, data.data as R, quoi) });
+    trace.length = 0;
+    const sent = await envoyer(id, data.data as R, quoi);
+    console.log(quoi, id, trace.join(" | "));
+    return Response.json({ sent, trace });
   } catch (e) {
     console.error(quoi, id, (e as Error).message);
-    return new Response("erreur", { status: 500 });
+    return Response.json({ erreur: (e as Error).message, trace }, { status: 500 });
   }
 });
