@@ -17,6 +17,8 @@ const setP = (o, p, v) => { const ks = p.split("."); let a = o; ks.slice(0, -1).
 const LBL = { SM: "S/M", LXL: "L/XL", M: "M", L: "L", XL: "XL" };
 const RSZ = f => GRANGE(f) ? ["SM", "LXL"] : ["M", "L", "XL"];
 const sizes = o => Object.keys(LBL).filter(k => o[k] > 0).map(k => o[k] + " × " + LBL[k]).join(", ");
+/* Express : serviettes seulement, pas de peignoirs ni de chaussons */
+const LINGE = f => f !== "express";
 const fitRobes = () => { const ok = RSZ(D.f), had = sizes(D.r || {}); D.r = Object.fromEntries(ok.map(k => [k, D.r?.[k] || 0])); if (had && !sizes(D.r)) D.ask.r = true; };
 const hfmt = t => t ? t.replace(":", "h") : "";
 const dfmt = d => d ? new Date(d + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
@@ -34,8 +36,8 @@ function calc(d = D) {
 }
 function model() {
   const c = calc(), known = [], ask = [], rk = sizes(D.r), ck = sizes(D.c);
-  if (D.ask.r) ask.push(["Taille des peignoirs", GRANGE(D.f) ? "S/M ou L/XL" : "M / L / XL"]); else if (rk) known.push(["Peignoirs", rk]);
-  if (D.ask.c) ask.push(["Taille des chaussons", "M / L / XL"]); else if (ck) known.push(["Chaussons", ck]);
+  if (!LINGE(D.f)) { } else if (D.ask.r) ask.push(["Taille des peignoirs", GRANGE(D.f) ? "S/M ou L/XL" : "M / L / XL"]); else if (rk) known.push(["Peignoirs", rk]);
+  if (!LINGE(D.f)) { } else if (D.ask.c) ask.push(["Taille des chaussons", "M / L / XL"]); else if (ck) known.push(["Chaussons", ck]);
   if (!D.ask.t && D.temp) known.push(D.temp === "non" ? ["Sauna", "non souhaité"] : ["Température du sauna", D.temp + " °C"]);
   return { c, known, ask, askT: D.ask.t, salut: (D.civ || "Madame") + (D.nom.trim() ? " " + D.nom.trim() : "") + ",",
     intro: ["Merci pour votre réservation.", "Nous nous engageons à vous offrir la meilleure expérience possible.", "Si vous avez des questions, n'hésitez pas à nous contacter."],
@@ -91,7 +93,7 @@ function toHtml(M, mode) {
 function missing() {
   const m = []; if (!/^\S+@\S+\.\S+$/.test(D.email.trim())) m.push("e-mail"); if (!D.nom.trim()) m.push("nom"); if (!D.date) m.push("date"); if (!D.h1 || !D.h2) m.push("horaires");
   if (GRANGE(D.f) && !D.viaBon && !/^https:\/\//.test(D.lien.trim())) m.push("lien de paiement");
-  if (!D.ask.r && !sizes(D.r)) m.push("peignoirs (ou « à demander »)"); if (!D.ask.c && !sizes(D.c)) m.push("chaussons (ou « à demander »)"); if (!D.ask.t && !D.temp) m.push("température (ou « à demander »)");
+  if (LINGE(D.f) && !D.ask.r && !sizes(D.r)) m.push("peignoirs (ou « à demander »)"); if (LINGE(D.f) && !D.ask.c && !sizes(D.c)) m.push("chaussons (ou « à demander »)"); if (!D.ask.t && !D.temp) m.push("température (ou « à demander »)");
   return m;
 }
 
@@ -127,7 +129,7 @@ export default {
             <label class="check" style="flex-basis:100%"><input type="checkbox" id="viaBon"><span>Le client vient avec un bon cadeau : pas de montant ni d'acompte dans le mail</span></label>
           </div>
         </section>
-        <section class="card"><h2>Peignoirs, chaussons et sauna</h2>
+        <section class="card"><h2 id="lingeT">Peignoirs, chaussons et sauna</h2>
           <p class="muted small">Ce qui est coché « à demander » est demandé au client dans le mail. <button type="button" class="linkbtn" id="askAll">Tout demander</button></p>
           <div class="dsitem" id="itR"><div class="ih"><b>Peignoirs</b><label class="ask"><input type="checkbox" id="askR"> À demander</label></div><div class="sizes" id="szR"></div></div>
           <div class="dsitem" id="itC"><div class="ih"><b>Chaussons</b><label class="ask"><input type="checkbox" id="askC"> À demander</label></div><div class="sizes" id="szC"></div></div>
@@ -202,6 +204,7 @@ function render() {
   const p = pr[D.f];
   $("#calc").textContent = c.man ? "montant saisi à la main" : (p.pp != null ? `${D.n} × ${eur(num(p.pp) || 0)}` : (D.n > 2 ? `${e0(num(p.base) || 0)} + ${D.n - 2} × ${e0(num(p.supp) || 0)}` : "forfait pour 2"));
   $("#secAc").hidden = !c.g || !!D.viaBon;
+  const lg = LINGE(D.f); $("#itR").hidden = $("#itC").hidden = !lg; $("#lingeT").textContent = lg ? "Peignoirs, chaussons et sauna" : "Sauna (Express : serviettes fournies, pas de peignoirs ni de chaussons)";
   $("#acompteManuel").placeholder = `${c.pct} % = ${eur(Math.round(c.t * c.pct) / 100)}`;
   $("#acTxt").textContent = c.g ? `Acompte ${c.acMan ? "" : c.pct + " % "}: ${eur(c.ac)} · solde sur place : ${eur(c.solde)}. Créez le lien SumUp de ce montant puis collez-le ici.` : "";
   $("#editing").hidden = !D.id; $("#editTxt").textContent = D.id ? `Vous modifiez la réservation de ${D.nom || "ce client"}. Enregistrez pour garder les changements.` : "";
@@ -377,7 +380,7 @@ function drawFiche(keep) {
         <dt>Contact</dt><dd>${esc([r.email, r.tel].filter(Boolean).join(" · ") || "—")}</dd>
         <dt>Tarif</dt><dd class="num">${eur(e.total)}${r.viaBon ? " · vient avec un bon cadeau (à noter dans les paiements)" : g && !e.old ? ` · acompte ${eur(e.ac)}` : ""}</dd>
         ${r.importe ? `<dt>Règlement noté</dt><dd>${esc(r.reglement || "—")}</dd>` : `
-        <dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd><dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp === "non" ? "pas de sauna" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
+        ${LINGE(r.f) ? `<dt>Peignoirs</dt><dd>${sz(r.ask?.r, r.r)}</dd><dt>Chaussons</dt><dd>${sz(r.ask?.c, r.c)}</dd>` : `<dt>Linge</dt><dd>serviettes seulement</dd>`}<dt>Sauna</dt><dd>${r.ask?.t ? "à demander" : r.temp === "non" ? "pas de sauna" : r.temp ? esc(r.temp) + " °C" : "—"}</dd>
         <dt>Mail</dt><dd>${r.mailCopieLe ? "copié le " + dateShort(r.mailCopieLe.slice(0, 10)) : "pas encore envoyé"}</dd>`}
         ${r.note ? `<dt>Petit mot</dt><dd>${esc(r.note)}</dd>` : ""}
       </dl>
