@@ -30,14 +30,14 @@ async function usersWithRole(role: string) {
   const { data } = await sb.from("members").select("user_id").eq("role", role);
   return (data || []).map((m) => m.user_id as string);
 }
-async function send(userIds: string[], title: string, body: string, actor?: string | null, url = "./#menage", tag = "menage") {
+async function send(userIds: string[], title: string, body: string, actor?: string | null, url = "./#menage", tag = "menage", sticky = false) {
   const ids = [...new Set(userIds)].filter((u) => u && u !== actor);
   if (!ids.length) return 0;
   const { data: subs } = await sb.from("push_subs").select("endpoint,sub").in("user_id", ids);
   let n = 0;
   for (const s of subs || []) {
     try {
-      await webpush.sendNotification(s.sub, JSON.stringify({ title, body, url, tag }), { TTL: 86400 });
+      await webpush.sendNotification(s.sub, JSON.stringify({ title, body, url, tag, sticky }), { TTL: 86400 });
       n++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
@@ -80,6 +80,6 @@ async function spa({ op, new: r }: { op: string; new: { date?: string; h1?: stri
   const body = [`${day}, ${(r.h1 || "").replace(":", "h")}–${(r.h2 || "").replace(":", "h")}`, [r.nom, CH[r.ch || ""] || r.ch].filter(Boolean).join(", "),
     `${r.n || 1} pers.${r.duree === 150 ? " · 2 h 30" : ""}`].join(" · ");
   const title = op === "INSERT" ? "Espace détente réservé" : "Espace détente annulé par le client";
-  const n = await send(await usersWithRole("gestion"), title, body, null, "./#dayspa", "spa");
+  const n = await send(await usersWithRole("gestion"), title, body, null, "./#dayspa", "spa-" + Date.now(), true);   // reste affichée jusqu'à ce qu'on la touche
   return new Response(JSON.stringify({ sent: n }), { headers: { "Content-Type": "application/json" } });
 }

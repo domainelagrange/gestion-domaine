@@ -305,3 +305,7 @@ table.t.ct .linkbtn{padding:0;font-size:inherit;text-align:left;text-decoration:
 .wkleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .wkleg i.gr{background:#8A5F42} .wkleg i.in{background:#3E7C8C} .wkleg i.cl{background:#4F8A5B}
 .wkleg i.fe{background:#9a918a} .wkleg i.libre{border:1.5px dashed var(--muted)}
+.wkev.cl.nouveau{box-shadow:0 0 0 2px var(--surface),0 0 0 4px #E0A100;animation:wkpulse 1.6s ease-in-out 3}
+@keyframes wkpulse{50%{box-shadow:0 0 0 2px var(--surface),0 0 0 6px #E0A10088}}
+.wknew{margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.wknew .linkbtn{padding:0}

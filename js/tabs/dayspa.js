@@ -389,7 +389,7 @@ function evJour(d) {
   ctx.store.list(SC).filter(r => r.date === d && r.statut !== "annule" && r.h1).forEach(r => {
     const s = mn(r.h1), e = fin(r.h1, r.h2, 60);
     if (r.type === "ferme") ev.push({ s, e, k: "fe", id: r.id, act: "wkferme", t: "Fermé", st: r.note || "" });
-    else ev.push({ s, e, k: "cl", id: r.id, act: "wkres", t: `Espace détente · ${nomChambre(r.ch)}`, st: [r.nom, r.n + " pers.", r.duree === 150 ? "2 h 30" : ""].filter(Boolean).join(" · "), net: true });
+    else ev.push({ s, e, k: "cl" + (r.vuLe ? "" : " nouveau"), id: r.id, act: "wkres", t: `${r.vuLe ? "" : "Nouveau · "}${nomChambre(r.ch)}`, st: [r.nom, r.n + " pers.", r.duree === 150 ? "2 h 30" : r.demande150 ? "demande 2 h 30" : ""].filter(Boolean).join(" · "), net: true });
   });
   /* créneaux encore libres pour les clients (cliquer pour fermer) */
   const now = new Date(), occ = ev.filter(x => x.k !== "gr");
@@ -431,7 +431,8 @@ function drawWeek() {
   const tete = d => { const x = new Date(d + "T12:00"), fj = ctx.store.list(SC).find(r => r.date === d && r.type === "ferme" && r.statut !== "annule" && r.jour);
     return `<div class="wkhead${d === t ? " today" : ""}"><span class="w">${x.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</span> <b>${x.getDate()}</b>${holidayName(d) ? `<span class="fer">${esc(holidayName(d))}</span>` : ""}
       ${d >= t ? `<button type="button" class="linkbtn wkday" data-act="${fj ? "wkferme" : "wkfermeJour"}" ${fj ? `data-id="${esc(fj.id)}"` : `data-d="${d}"`}>${fj ? "Rouvrir la journée" : "Fermer la journée"}</button>` : ""}</div>`; };
-  $("#dcWeek").innerHTML = `<div class="wkwrap"><div class="wk">
+  const nouv = ctx.store.list(SC).filter(r => r.type === "client" && r.statut !== "annule" && !r.vuLe && r.date >= t).sort((a, b) => (a.date + a.h1).localeCompare(b.date + b.h1));
+  $("#dcWeek").innerHTML = (nouv.length ? `<div class="note info wknew"><b>${nouv.length} nouvelle${nouv.length > 1 ? "s" : ""} réservation${nouv.length > 1 ? "s" : ""} de l'espace détente</b> : ${nouv.map(r => `<button type="button" class="linkbtn" data-act="wkres" data-id="${esc(r.id)}">${esc(dayLong(r.date))} ${esc(hfmt(r.h1))} · ${esc(nomChambre(r.ch))} · ${esc(r.nom)}${r.demande150 && r.duree !== 150 ? " (demande 2 h 30)" : ""}</button>`).join(" · ")}</div>` : "") + `<div class="wkwrap"><div class="wk">
       <div class="wkcorner"></div>${jours.map(tete).join("")}
       <div class="wktimes" style="height:${(H1 - H0) / 60 * PXH}px">${heures.map(h => `<span style="top:${yPx(h)}px">${h % 1440 / 60 % 24} h</span>`).join("")}</div>
       ${jours.map(col).join("")}
@@ -447,19 +448,23 @@ function dlgSimple(titre, corps, actions) {
 const TEMP = r => r.temp === "non" ? "pas de sauna" : r.temp ? r.temp + " °C" : "—";
 function ouvrirResa(id, conf) {
   const r = ctx.store.get(SC, id); if (!r) return;
+  if (!r.vuLe) ctx.store.patch(SC, id, { vuLe: new Date().toISOString().slice(0, 16) }).catch(() => { });
   dlgSimple(`${esc(r.nom || "Réservation")} <span class="muted small" style="font-weight:500">Espace détente</span>`,
     `${r.statut === "annule" ? `<p class="note">Réservation annulée${r.annulePar === "client" ? " par le client" : ""}.</p>` : ""}
     <dl class="kv">
       <dt>Date</dt><dd>${esc(dateFr(r.date))} · ${esc(hfmt(r.h1))}–${esc(hfmt(r.h2))}${r.duree === 150 ? " (2 h 30)" : ""}</dd>
+      ${r.demande150 && r.duree !== 150 ? `<dt>Demande</dt><dd><b>souhaite 2 h 30</b> (selon disponibilité, ${eur(20 * r.n)} de supplément)</dd>` : ""}
       <dt>Chambre</dt><dd>${esc(nomChambre(r.ch))} · ${r.n} pers.</dd>
       <dt>Contact</dt><dd>${esc([r.email, r.tel].filter(Boolean).join(" · "))}</dd>
       <dt>Sauna</dt><dd>${esc(TEMP(r))}</dd>
       ${r.supp ? `<dt>Supplément</dt><dd>${eur(r.supp)} à régler sur place</dd>` : ""}
       ${r.note ? `<dt>Petit mot</dt><dd>${esc(r.note)}</dd>` : ""}
+      <dt>Mails</dt><dd>${[r.mailConfLe && "confirmation envoyée", r.mailModifLe && "modification envoyée", r.rappelLe && "rappel envoyé", r.mailAnnulLe && "annulation envoyée"].filter(Boolean).join(" · ") || "aucun pour l'instant"}</dd>
       <dt>Réservé le</dt><dd>${r.creeLe ? esc(dateShort(r.creeLe.slice(0, 10)) + " à " + hfmt(r.creeLe.slice(11, 16))) : "—"}${r.lang && r.lang !== "fr" ? ` · page en ${r.lang === "de" ? "allemand" : "anglais"}` : ""}</dd>
     </dl>`,
     r.statut === "annule" ? `<button class="btn danger" type="button" data-act="wkdel" data-id="${esc(id)}" style="margin-right:auto">${conf ? "Confirmer la suppression" : "Supprimer"}</button>`
-      : `<button class="btn danger" type="button" data-act="wkann" data-id="${esc(id)}" style="margin-right:auto">${conf ? "Confirmer l'annulation" : "Annuler la réservation"}</button>`);
+      : `<button class="btn danger" type="button" data-act="wkann" data-id="${esc(id)}" style="margin-right:auto">${conf ? "Confirmer l'annulation" : "Annuler la réservation"}</button>`
+        + (r.duree === 150 ? `<button class="btn ghost" type="button" data-act="wk60" data-id="${esc(id)}">Repasser à 1 h</button>` : `<button class="btn ghost" type="button" data-act="wk150" data-id="${esc(id)}">Passer en 2 h 30</button>`));
   $("#dsDlg").dataset.conf = conf ? id : "";
 }
 async function fermer(d, h1, h2, jour) {
@@ -592,6 +597,12 @@ function onClick(ev) {
   if (a === "wtoday") { wk = lundi(todayS()); drawCal(); }
   if (a === "wlien") { navigator.clipboard?.writeText(LIEN_LIVRET).then(() => toast("Lien copié : " + LIEN_LIVRET), () => toast(LIEN_LIVRET)); }
   if (a === "wkres") ouvrirResa(b.dataset.id);
+  if (a === "wk150" || a === "wk60") {
+    const r = ctx.store.get(SC, b.dataset.id); if (!r) return;
+    const du = a === "wk150" ? 150 : 60;
+    ctx.store.patch(SC, r.id, { duree: du, h2: hm(mn(r.h1) + du), supp: du === 150 ? 20 * (r.n || 1) : 0, demande150: du === 150 ? false : r.demande150 })
+      .then(() => { ouvrirResa(r.id); toast(du === 150 ? "Passée en 2 h 30 : le client reçoit un mail" : "Repassée à 1 h : le client reçoit un mail"); }).catch(er => toast("Erreur : " + er.message));
+  }
   if (a === "wkann" || a === "wkdel") {
     const id = b.dataset.id;
     if ($("#dsDlg").dataset.conf !== id) return ouvrirResa(id, true);
