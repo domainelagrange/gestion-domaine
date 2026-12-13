@@ -90,12 +90,15 @@ function mailEquipe(r: R, quoi: "confirmation" | "annulation") {
     text: [...lignes.map(([a, b]) => `${a} : ${b}`), "", `Ouvrir le calendrier : ${app}`].join("\n"),
     html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#2A211B"><table style="border-collapse:collapse">${lignes.map(([a, b]) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6157">${esc(a)}</td><td style="padding:4px 0;font-weight:bold">${esc(b)}</td></tr>`).join("")}</table><p><a href="${app}" style="color:#8A5F42">Ouvrir le calendrier</a></p></div>` };
 }
+/* compte rendu du serveur SMTP (renvoyé à la base, visible dans net._http_response) */
+const trace: string[] = [];
+const resume = (i: { accepted?: unknown[]; rejected?: unknown[]; response?: string }) => JSON.stringify({ ok: i.accepted?.length || 0, refus: i.rejected?.length || 0, rep: i.response });
 async function envoyer(id: string, r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
   if (quoi === "confirmation" || (quoi === "annulation" && r.annulePar === "client")) {
-    try { await smtp.sendMail(mailEquipe(r, quoi)); } catch (e) { console.error("mail équipe", id, (e as Error).message); }
+    try { trace.push("équipe " + resume(await smtp.sendMail(mailEquipe(r, quoi)))); } catch (e) { trace.push("équipe ERREUR " + (e as Error).message); }
   }
   if (!r.email) return false;
-  await smtp.sendMail(mail(r, quoi));
+  trace.push("client " + resume(await smtp.sendMail(mail(r, quoi))));
   const champ = quoi === "rappel" ? "rappelLe" : quoi === "confirmation" ? "mailConfLe" : quoi === "modification" ? "mailModifLe" : "mailAnnulLe";
   const { data } = await sb.from("records").select("data").eq("id", id).single();
   if (data) await sb.from("records").update({ data: { ...data.data, [champ]: nowParis().stamp } }).eq("id", id);
@@ -119,9 +122,12 @@ Deno.serve(async (req) => {
     }
     const { data } = await sb.from("records").select("data").eq("id", id).eq("col", "spa_creneaux").single();
     if (!data || !["confirmation", "modification", "annulation"].includes(quoi)) return new Response("rien");
-    return Response.json({ sent: await envoyer(id, data.data as R, quoi) });
+    trace.length = 0;
+    const sent = await envoyer(id, data.data as R, quoi);
+    console.log(quoi, id, trace.join(" | "));
+    return Response.json({ sent, trace });
   } catch (e) {
     console.error(quoi, id, (e as Error).message);
-    return new Response("erreur", { status: 500 });
+    return Response.json({ erreur: (e as Error).message, trace }, { status: 500 });
   }
 });
