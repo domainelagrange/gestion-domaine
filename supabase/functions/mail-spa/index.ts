@@ -2,6 +2,7 @@
 //   { quoi: "confirmation" | "modification" | "annulation", id }  -> un mail pour cette réservation
 //   { quoi: "rappels" }                                           -> rappels 30 min avant (tâche toutes les 5 minutes)
 // Envoi par la boîte contact@la-grange.alsace (SMTP OVH). Mot de passe : secret SMTP_PASS de la fonction.
+// Nouvelle réservation ou annulation par le client : un mail récapitulatif part aussi vers contact@ pour l'équipe.
 import nodemailer from "npm:nodemailer@6.9.16";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -12,7 +13,7 @@ const RAPPEL_MIN = 30;
 const smtp = nodemailer.createTransport({ host: "ssl0.ovh.net", port: 465, secure: true, auth: { user: FROM, pass: Deno.env.get("SMTP_PASS") || "" } });
 
 type R = { date: string; h1: string; h2: string; duree?: number; ch: string; nom: string; email: string; n: number; temp?: string; supp?: number;
-  demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string };
+  demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string; tel?: string; note?: string; annulePar?: string };
 type L = "fr" | "de" | "en";
 const CH: Record<string, string> = { Auto: "Automobile", Train: "Train", Textile: "Textile", Jouet: "Jouet", Onirique: "L'Onirique" };
 const LOC = { fr: "fr-FR", de: "de-DE", en: "en-GB" };
@@ -76,7 +77,23 @@ function mail(r: R, quoi: "confirmation" | "modification" | "annulation" | "rapp
     <p>${esc(t.fin)}<br>${esc(t.sig)}<br><a href="mailto:${FROM}" style="color:#8A5F42">${FROM}</a></p></div>`;
   return { from: `Domaine La Grange <${FROM}>`, to: r.email, subject: sujet, text, html };
 }
+/* récapitulatif pour l'équipe (en français) */
+function mailEquipe(r: R, quoi: "confirmation" | "annulation") {
+  const jour = new Date(r.date + "T12:00:00Z").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const lignes: [string, string][] = [["Quand", `${jour}, ${r.h1.replace(":", "h")}–${r.h2.replace(":", "h")}`], ["Chambre", CH[r.ch] || r.ch], ["Client", r.nom],
+    ["Personnes", String(r.n)], ["Téléphone", r.tel || "—"], ["Mail", r.email], ["Sauna", r.temp === "non" ? "pas de sauna" : (r.temp || "—") + " °C"]];
+  if (r.demande150 && !r.supp) lignes.push(["Demande", "souhaite 2 h 30 : à confirmer (« Passer en 2 h 30 » dans l'appli)"]);
+  if (r.note) lignes.push(["Petit mot", r.note]);
+  const sujet = (quoi === "confirmation" ? "Nouvelle réservation espace détente" : "Annulation par le client · espace détente") + ` · ${jour} ${r.h1.replace(":", "h")} · ${CH[r.ch] || r.ch}`;
+  const app = "https://domainelagrange.github.io/gestion-domaine/#dayspa";
+  return { from: `Domaine La Grange <${FROM}>`, to: FROM, replyTo: r.email, subject: sujet,
+    text: [...lignes.map(([a, b]) => `${a} : ${b}`), "", `Ouvrir le calendrier : ${app}`].join("\n"),
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#2A211B"><table style="border-collapse:collapse">${lignes.map(([a, b]) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6157">${esc(a)}</td><td style="padding:4px 0;font-weight:bold">${esc(b)}</td></tr>`).join("")}</table><p><a href="${app}" style="color:#8A5F42">Ouvrir le calendrier</a></p></div>` };
+}
 async function envoyer(id: string, r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
+  if (quoi === "confirmation" || (quoi === "annulation" && r.annulePar === "client")) {
+    try { await smtp.sendMail(mailEquipe(r, quoi)); } catch (e) { console.error("mail équipe", id, (e as Error).message); }
+  }
   if (!r.email) return false;
   await smtp.sendMail(mail(r, quoi));
   const champ = quoi === "rappel" ? "rappelLe" : quoi === "confirmation" ? "mailConfLe" : quoi === "modification" ? "mailModifLe" : "mailAnnulLe";
