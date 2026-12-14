@@ -1,6 +1,7 @@
 // Envoie les notifications du planning ménage (appelée par la base, voir supabase/push.sql).
 //  - prestation proposée  -> intervenant(e)s (ou la personne à qui elle est attribuée)
 //  - prestation prise     -> comptes Gestion
+//  - prestation attribuée par la gestion -> la personne choisie (+ l'autre compte Gestion)
 //  - prestation libérée   -> comptes Gestion, et intervenant(e)s si elle est à venir
 //  - espace détente (voir supabase/espace-detente.sql) : réservation ou annulation par un client -> comptes Gestion
 import webpush from "npm:web-push@3.6.7";
@@ -63,7 +64,12 @@ Deno.serve(async (req) => {
   } else if (op === "UPDATE") {
     const was = old?.takenName || null, now = cur.takenName || null;
     const gestion = await usersWithRole("gestion");
-    if (now) n = await send(gestion, `${now} a pris une prestation`, when(cur), actor);
+    if (now && cur.takenBy && actor !== cur.takenBy) {
+      // attribuée par la gestion : la personne choisie est prévenue (et l'ancienne, si on change de personne)
+      if (future) n = await send([cur.takenBy], "Prestation pour vous", when(cur), actor);
+      if (future && old?.takenBy && old.takenBy !== cur.takenBy) n += await send([old.takenBy], "Prestation retirée", when(cur), actor);
+      n += await send(gestion, `Prestation attribuée à ${now}`, when(cur), actor);
+    } else if (now) n = await send(gestion, `${now} a pris une prestation`, when(cur), actor);
     else if (was) {
       n = await send(gestion, `${was} s'est retiré(e) d'une prestation`, when(cur), actor);
       if (future) n += await send(await usersWithRole("intervenant"), "Prestation de nouveau disponible", when(cur), actor);

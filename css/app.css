@@ -179,6 +179,7 @@ table.t .badges{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:6px;verti
 .req:first-child{border-top:0}
 .req .row1{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .req .what{font-size:13.5px;color:var(--muted)}
+.req select.assign{width:auto;max-width:100%;padding:5px 10px;min-height:32px;font-size:13px;border-radius:9px}
 
 /* day spa */
 .dcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
