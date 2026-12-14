@@ -30,8 +30,10 @@ export async function go(id, opts = {}) {
     const mod = (await tab.load()).default;
     if (current !== tab.id) return;
     currentMod = mod;
-    el.innerHTML = "";
-    mod.mount(el, { store, go, opts });
+    /* Zone neuve à chaque onglet : les écouteurs de clic de l'onglet précédent partent avec l'ancienne.
+       Sinon le tableau de bord captait encore les clics du calendrier Day Spa (« Fermé » relançait l'onglet au lieu d'ouvrir « Rouvrir »). */
+    const vue = el.cloneNode(false); el.replaceWith(vue);
+    mod.mount(vue, { store, go, opts });
     mod.update?.(new Set(["*"]));
   } catch (e) {
     console.error(e);
