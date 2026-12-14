@@ -276,7 +276,7 @@ function reqRow(r, showDate) {
     const key = "r/" + r.id;
     acts = st.confirm === key
       ? `<button class="btn sm danger" data-act="delReq" data-id="${r.id}">Supprimer ?</button><button class="btn sm ghost" data-act="cancelC">Non</button>`
-      : `${past ? "" : assignSelect(r)}${r.takenName ? `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Libérer</button>` : ""}<button class="btn sm line" data-act="askDel" data-k="${key}">Supprimer</button>`;
+      : `${assignSelect(r)}${r.takenName ? `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Libérer</button>` : ""}<button class="btn sm line" data-act="askDel" data-k="${key}">Supprimer</button>`;
   } else {
     if (!r.takenName && !past) acts = `<button class="btn sm" data-act="take" data-id="${r.id}">Je prends</button>`;
     if (mine && !past) acts = `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Me retirer</button>`;
@@ -332,7 +332,7 @@ async function saveReq(ev) {
   } catch (e) { errToast(e); }
 }
 
-/* Attribution par la gestion : la prestation passe tout de suite en « attribuée » au compte choisi (qui est prévenu). */
+/* Attribution par la gestion (même une date passée, si la prestataire a oublié de la prendre) : la prestation passe tout de suite en « attribuée » au compte choisi (qui est prévenu). */
 const memberName = m => m.name || m.email;
 const staff = () => ctx.store.members.filter(m => m.role === "intervenant").sort((a, b) => memberName(a).localeCompare(memberName(b)));
 function assignSelect(r) {
