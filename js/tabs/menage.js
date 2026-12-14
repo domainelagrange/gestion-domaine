@@ -29,6 +29,7 @@ export default {
       <div class="subtabs" id="mSub"></div>
       <div id="mBody" class="sec"></div>`;
     el.addEventListener("click", onClick);
+    el.addEventListener("change", onAssign);
     $("#mPush").addEventListener("click", onPush);
     drawSub(); drawPush();
   },
@@ -261,7 +262,7 @@ function mountPlanning(b) {
         <div class="grid2"><label class="f">Date<input type="date" id="rDate" required></label><label class="f">Heure<input type="time" id="rTime" value="10:00"></label></div>
         <div class="grid2"><label class="f">Logement<select id="rGite"></select></label><label class="f">Prestation<select id="rTask">${TASKS.map(t => `<option>${t}</option>`).join("")}</select></label></div>
         <div class="grid2"><label class="f">Durée estimée (h)<input type="number" id="rDur" min="0.5" max="14" step="0.5" value="3"></label><label class="f">Précision<input type="text" id="rNote" maxlength="140" placeholder="ex. départ 6 pers."></label></div>
-        <label class="f">Attribuer à (facultatif)<input type="text" id="rWho" list="rWhoList" maxlength="60" placeholder="laisser vide = ouverte à tous"><datalist id="rWhoList"></datalist></label>
+        <label class="f">Attribuer à (facultatif)<select id="rWho"></select></label>
         <button class="btn block" type="submit">Publier la demande</button>
       </form>` : `<h3>Prestations disponibles</h3><div id="openList"></div><h3>Mes prestations à venir</h3><div id="mineList"></div>`}
     </div></div>`;
@@ -275,7 +276,7 @@ function reqRow(r, showDate) {
     const key = "r/" + r.id;
     acts = st.confirm === key
       ? `<button class="btn sm danger" data-act="delReq" data-id="${r.id}">Supprimer ?</button><button class="btn sm ghost" data-act="cancelC">Non</button>`
-      : `${r.takenName ? `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Libérer</button>` : ""}<button class="btn sm line" data-act="askDel" data-k="${key}">Supprimer</button>`;
+      : `${past ? "" : assignSelect(r)}${r.takenName ? `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Libérer</button>` : ""}<button class="btn sm line" data-act="askDel" data-k="${key}">Supprimer</button>`;
   } else {
     if (!r.takenName && !past) acts = `<button class="btn sm" data-act="take" data-id="${r.id}">Je prends</button>`;
     if (mine && !past) acts = `<button class="btn sm ghost" data-act="release" data-id="${r.id}">Me retirer</button>`;
@@ -305,7 +306,12 @@ function updPlanning() {
   const dl = byDay[st.selDay] || [];
   $("#dayTitle").textContent = dayLong(st.selDay) + (holidayName(st.selDay) ? " · " + holidayName(st.selDay) : "");
   $("#dayList").innerHTML = dl.length ? `<div class="list">${dl.map(r => reqRow(r, false)).join("")}</div>` : `<div class="card empty">Aucune prestation ce jour-là.</div>`;
-  if (owner()) { giteOptions($("#rGite")); $("#rWhoList").innerHTML = people().map(n => `<option value="${esc(n)}">`).join(""); }
+  if (owner()) {
+    giteOptions($("#rGite"));
+    const w = $("#rWho"), keep = w.value;
+    w.innerHTML = `<option value="">Ouverte à tous</option>` + staff().map(m => `<option value="${esc(m.user_id)}">${esc(memberName(m))}</option>`).join("");
+    w.value = staff().some(m => m.user_id === keep) ? keep : "";
+  }
   else {
     const t = todayS(), me = ctx.store.user.id;
     const open = reqs.filter(r => !r.takenName && r.date >= t), mine = reqs.filter(r => r.takenBy === me && r.date >= addDays(t, -7));
@@ -316,15 +322,30 @@ function updPlanning() {
 async function saveReq(ev) {
   ev.preventDefault();
   const date = $("#rDate").value; if (!date) return;
-  const who = $("#rWho").value.trim();
+  const mem = staff().find(m => m.user_id === $("#rWho").value);
   const body = { date, time: $("#rTime").value, gite: $("#rGite").value, task: $("#rTask").value, dur: Number($("#rDur").value) || null, note: $("#rNote").value.trim(),
-    takenBy: null, takenName: who || null, createdAt: Date.now() };
-  const mem = who && ctx.store.members.find(m => (m.name || m.email) === who); if (mem) body.takenBy = mem.user_id;
+    takenBy: mem ? mem.user_id : null, takenName: mem ? memberName(mem) : null, createdAt: Date.now() };
   try {
     await ctx.store.put(R, null, body);
     $("#rNote").value = ""; $("#rWho").value = ""; st.selDay = date; st.cal = firstOfMonth(parseD(date));
     toast("Demande publiée"); refresh();
   } catch (e) { errToast(e); }
+}
+
+/* Attribution par la gestion : la prestation passe tout de suite en « attribuée » au compte choisi (qui est prévenu). */
+const memberName = m => m.name || m.email;
+const staff = () => ctx.store.members.filter(m => m.role === "intervenant").sort((a, b) => memberName(a).localeCompare(memberName(b)));
+function assignSelect(r) {
+  const list = staff(), known = list.some(m => m.user_id === r.takenBy);
+  const opts = list.map(m => `<option value="${esc(m.user_id)}"${m.user_id === r.takenBy ? " selected" : ""}>${esc(memberName(m))}</option>`).join("");
+  return `<select class="assign" data-assign="${r.id}" aria-label="Attribuer la prestation">
+    <option value=""${r.takenName ? "" : " selected"}>${r.takenName ? (known ? "Changer de personne…" : esc(r.takenName) + " (sans compte)") : "Attribuer à…"}</option>${opts}</select>`;
+}
+async function onAssign(ev) {
+  const sel = ev.target.closest("select[data-assign]"); if (!sel || !owner()) return;
+  const m = staff().find(x => x.user_id === sel.value); if (!m) return;
+  try { await ctx.store.patch(R, sel.dataset.assign, { takenBy: m.user_id, takenName: memberName(m) }); toast("Prestation attribuée à " + memberName(m)); }
+  catch (e) { errToast(e); }
 }
 
 /* ---------- GESTION : tarifs & logements ---------- */
