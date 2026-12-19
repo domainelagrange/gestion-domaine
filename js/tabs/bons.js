@@ -3,7 +3,13 @@ import { $, esc, todayS, addMonths, dateFr, dateShort, eur, num, toast, download
 import { settings } from "../settings.js";
 
 const C = "bons";
-const PAIEMENTS = ["CB", "Espèces", "Chèque", "Virement", "Chèque ANCV", "Boutique en ligne", "Offert"];
+/* Moyens de paiement d'un bon : mêmes valeurs que le Day Spa pour la carte (« CB » sur place, « SumUp (lien) ») */
+const PAIEMENTS = ["CB", "SumUp (lien)", "Espèces", "Chèque", "Virement", "Chèque ANCV", "Boutique en ligne", "Offert"];
+const PAY_LABEL = { "CB": "CB sur place", "SumUp (lien)": "Lien de paiement SumUp" };
+const payLabel = p => PAY_LABEL[p] || p || "";
+/* Liste du menu : garde la valeur d'un ancien bon si elle n'est plus dans la liste */
+const payOptions = cur => (cur && !PAIEMENTS.includes(cur) ? [cur, ...PAIEMENTS] : PAIEMENTS)
+  .map(p => `<option value="${esc(p)}" ${p === (cur || "CB") ? "selected" : ""}>${esc(payLabel(p))}</option>`).join("");
 let ctx, root, st, LOGO_URI = new URL("img/logo-domaine.jpg", location.href).href;
 
 const used = b => (b.utilisations || []).reduce((s, u) => s + (Number(u.montant) || 0), 0);
@@ -135,7 +141,7 @@ function openForm(id) {
       <div class="grid3">
         <label class="f">Date d'achat<input type="date" id="fAchat" value="${b?.achatLe || today}"></label>
         <label class="f">Valable jusqu'au<input type="date" id="fValid" value="${b?.validJusquau || addMonths(today, settings().bons.validiteMois)}"></label>
-        <label class="f">Paiement<select id="fPay">${PAIEMENTS.map(p => `<option ${p === (b?.paiement || "CB") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
+        <label class="f">Paiement<select id="fPay">${payOptions(b?.paiement)}</select></label>
       </div>
       <div class="grid2">
         <label class="f">Acheteur<input type="text" id="fAch" maxlength="80" value="${esc(b?.acheteur || "")}"></label>
@@ -200,7 +206,7 @@ function openView(id, keepOpen) {
       <dl class="kv">
         <dt>Valeur</dt><dd><b>${esc(valeur(b))}</b>${b.type === "montant" ? ` · reste <b>${eur(remaining(b))}</b>` : ""}</dd>
         <dt>Pour</dt><dd>${esc(b.pour || "—")}</dd><dt>De la part de</dt><dd>${esc(b.de || "—")}</dd>
-        <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(b.paiement || "")}</dd>
+        <dt>Acheté le</dt><dd>${dateFr(b.achatLe)} · ${esc(payLabel(b.paiement))}</dd>
         <dt>Prix (compta)</dt><dd>${b.prix != null ? eur(b.prix) : "—"}${b.tarif != null && Number(b.prix) < b.tarif ? ` <span class="muted small">tarif ${eur(b.tarif)}, remise ${eur(b.tarif - b.prix)}</span>` : ""} <span class="muted small">non imprimé</span></dd>
         <dt>Valable jusqu'au</dt><dd>${dateFr(b.validJusquau)}</dd>
         <dt>Format</dt><dd>${fmtOf(b) === "mail" ? "Par mail (une page, sans pliage)" : "À imprimer (carte A4 à plier)"} · <button class="linkbtn" data-act="print" data-f="${fmtOf(b) === "mail" ? "print" : "mail"}">ouvrir plutôt la version ${fmtOf(b) === "mail" ? "à imprimer" : "mail"}</button></dd>
@@ -509,7 +515,7 @@ async function onClick(ev) {
       case "delUse": { const u = [...(cur.utilisations || [])]; if (u[+b.dataset.i]?.dayspa) { toast("Cette utilisation vient d'un Day Spa : retirez le paiement depuis la fiche de la réservation Day Spa."); break; } u.splice(+b.dataset.i, 1); await S.patch(C, cur.id, { utilisations: u, statut: cur.statut === "utilise" ? "actif" : cur.statut }); break; }
       case "export": {
         const rows = [["Code", "Type", "Valeur", "Prix payé", "Reste", "Pour", "De la part de", "Acheteur", "Contact", "Acheté le", "Paiement", "Valable jusqu'au", "Statut"]];
-        S.list(C).forEach(x => rows.push([x.code, x.type, x.type === "montant" ? x.montant : x.prestation, x.prix ?? "", x.type === "montant" ? remaining(x) : "", x.pour, x.de, x.acheteur, x.acheteurContact, x.achatLe, x.paiement, x.validJusquau, status(x)[1]]));
+        S.list(C).forEach(x => rows.push([x.code, x.type, x.type === "montant" ? x.montant : x.prestation, x.prix ?? "", x.type === "montant" ? remaining(x) : "", x.pour, x.de, x.acheteur, x.acheteurContact, x.achatLe, payLabel(x.paiement), x.validJusquau, status(x)[1]]));
         download(`bons-cadeaux-${todayS()}.csv`, csv(rows), "text/csv"); break;
       }
     }
