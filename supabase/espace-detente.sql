@@ -2,7 +2,9 @@
 -- (et à nouveau si ce fichier change : il remplace les fonctions).
 -- Page publique espace-detente.html (lien du livret d'accueil), sans compte ni code.
 -- Chambres : Automobile, Train, Textile (pas la chambre Jouet ni L'Onirique, demande d'Amaury 13/12/2026).
--- Créneaux d'1 h, 30 min de nettoyage entre deux : 8h30, 10h, 11h30 … 23h30 (fin 0h30).
+-- Créneaux d'1 h, 30 min de nettoyage entre deux : 8h, 9h30, 11h, pause 12h30-14h, puis 14h, 15h30, 17h, 18h30, 20h, 21h30, 23h (fin 0h).
+-- (horaires du 19/12/2026 ; avant : 8h30, 10h … 23h30. Les réservations déjà prises gardent leur horaire.)
+-- Liste identique à js/spa/creneaux.js.
 -- 2 h 30 (deux créneaux qui se suivent, supplément 20 €/pers. sur place) : seulement sur demande. Le client réserve 1 h
 -- et coche « demande150 » ; la gestion passe la réservation en 2 h 30 depuis l'appli.
 -- Mails au client (fonction mail-spa, boîte contact@la-grange.alsace) : confirmation, modification, annulation,
@@ -39,17 +41,20 @@ language sql stable security definer set search_path = public as $$
      and r.data->>'date' between d1 and d2 and public.spa_min(r.data->>'h1') is not null
 $$;
 
+create or replace function public.spa_liste() returns int[]
+language sql immutable as $$ select array[480, 570, 660, 840, 930, 1020, 1110, 1200, 1290, 1380] $$;
+
 create or replace function public.spa_maintenant() returns timestamp
 language sql stable as $$ select (now() at time zone 'Europe/Paris') $$;
 
--- Créneaux libres jour par jour : { "2027-01-05": ["08:30", "10:00", …] }
+-- Créneaux libres jour par jour : { "2027-01-05": ["08:00", "09:30", …] }
 create or replace function public.spa_dispo(d1 text, d2 text) returns jsonb
 language sql stable security definer set search_path = public as $$
   with jours as (
     select to_char(g, 'YYYY-MM-DD') d from generate_series(greatest(d1::date, public.spa_maintenant()::date),
       least(d2::date, public.spa_maintenant()::date + 60, d1::date + 62), interval '1 day') g
   ), creneaux as (
-    select j.d, 510 + 90 * k s from jours j, generate_series(0, 10) k
+    select j.d, k s from jours j, unnest(public.spa_liste()) k
   ), occ as (select * from public.spa_occupe(d1, d2))
   select coalesce(jsonb_object_agg(d, l), '{}'::jsonb) from (
     select c.d, jsonb_agg(lpad(((c.s / 60) % 24)::text, 2, '0') || ':' || lpad((c.s % 60)::text, 2, '0') order by c.s) l
@@ -69,8 +74,8 @@ declare d text := r->>'date'; vs int := public.spa_min(r->>'h1'); du int := 60; 
         ve int; tok text := replace(gen_random_uuid()::text, '-', ''); h2 text;
 begin
   if r is null or jsonb_typeof(r) <> 'object' or length(r::text) > 4000 then return '{"ok":false,"err":"invalide"}'; end if;
-  if d !~ '^\d{4}-\d{2}-\d{2}$' or vs is null or du not in (60, 150) or (vs - 510) % 90 <> 0 or vs < 510 or vs > 510 + 900
-     or (du = 150 and vs > 510 + 810)
+  if d !~ '^\d{4}-\d{2}-\d{2}$' or vs is null or du not in (60, 150) or not (vs = any(public.spa_liste()))
+     or (du = 150 and not (vs + 90 = any(public.spa_liste())))
      or length(trim(coalesce(r->>'nom', ''))) < 2 or coalesce(r->>'email', '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
      or length(regexp_replace(coalesce(r->>'tel', ''), '\D', '', 'g')) < 6
      or coalesce(r->>'ch', '') not in ('Auto', 'Train', 'Textile')
