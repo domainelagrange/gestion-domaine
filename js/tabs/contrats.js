@@ -2,7 +2,7 @@
    Fiche client, formulaire et contrat automatique : js/contrat/fiche.js (La Grange pour l'instant). */
 import { $, esc, dateShort, todayS, addDays, toast } from "../util.js";
 import { COL_SEJ, params } from "../ca/data.js";
-import { COL_FC, ficheDe, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
+import { COL_FC, ficheDe, avecContrat, ouvrirFiche, majFiche, nomClient } from "../contrat/fiche.js";
 
 let ctx, root, st, P;
 const ETAPES = [
@@ -22,7 +22,7 @@ export function etapeDe(store, s) {
 export const pillEtape = e => `<span class="pill ${e.cls}">${esc(e.txt)}</span>`;
 
 const pers = s => (Number(s.m?.ad ?? s.ad) || 0) + (Number(s.m?.enf ?? s.enf) || 0);
-const SORTS = { arr: s => s.arr || "", client: s => (s.client || "").toLowerCase(), pers, canal: s => (s.canal || "").toLowerCase(), etape: s => s._e.i };
+const SORTS = { arr: s => s.arr || "", client: s => (s._nom || "").toLowerCase(), pers, canal: s => (s.canal || "").toLowerCase(), etape: s => s._e.i };
 
 export default {
   mount(el, c) {
@@ -57,7 +57,7 @@ function liste(all) {
   if (F.etape) L = L.filter(s => s.statut === "Confirmée" && s._e.k === F.etape);
   if (q) L = L.filter(s => {
     const f = ficheDe(ctx.store, s.id), r = f?.reponses || {};
-    return [s.client, s.id, s.canal, s.m?.comment, s.ct?.comment, r.nom, r.email, r.tel, r.adresse].some(v => String(v || "").toLowerCase().includes(q));
+    return [s._nom, s.client, s.id, s.canal, s.m?.comment, s.ct?.comment, r.nom, r.email, r.tel, r.adresse].some(v => String(v || "").toLowerCase().includes(q));
   });
   const [k, d] = st.sort, fn = SORTS[k] || SORTS.arr;
   return L.sort((a, b) => { const x = fn(a), y = fn(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.arr.localeCompare(b.arr); });
@@ -70,7 +70,7 @@ function draw() {
   $("#ctTabs").innerHTML = gites().map(g => `<button data-act="ent" data-k="${g.id}" aria-current="${g.id === st.ent ? "page" : "false"}">${esc(g.nom)}</button>`).join("");
   const t = todayS(), ent = gites().find(g => g.id === st.ent);
   const all = ctx.store.list(COL_SEJ).filter(s => s.ent === st.ent && !s.ical && !s.fx && s.arr && s.arr >= (P.debutEviivo || "") && (s.statut === "Confirmée" || s.statut === "Annulée"));
-  all.forEach(s => { s._e = s.statut === "Confirmée" ? etapeDe(ctx.store, s) : { k: "annulee", i: 99, cls: "off", txt: "annulée" }; });
+  all.forEach(s => { s._nom = nomClient(ctx.store, s); s._e = s.statut === "Confirmée" ? etapeDe(ctx.store, s) : { k: "annulee", i: 99, cls: "off", txt: "annulée" }; });
   const conf = all.filter(s => s.statut === "Confirmée" && s.dep >= t).sort((a, b) => a.arr.localeCompare(b.arr));
   const next = conf.find(s => s.arr >= t) || conf[0];
   const alerte = s => {
@@ -86,7 +86,7 @@ function draw() {
   const box = (s, k) => `<td class="c"><input type="checkbox" data-act="ct" data-id="${esc(s.id)}" data-k="${k}" ${(k === "form" ? formEnvoye(s, ficheDe(ctx.store, s.id)) : s.ct?.[k]) ? "checked" : ""} aria-label="${k}" ${s.statut !== "Confirmée" ? "disabled" : ""}></td>`;
   $("#ctV").innerHTML = `
     ${!all.length ? `<div class="card empty">Aucune réservation pour ${esc(ent?.nom || "")} pour l'instant${ent?.ouverture > t ? ` (ouverture prévue le ${dateShort(ent.ouverture)})` : ""}. Elles apparaîtront ici après un import eviivo.${auto ? "" : " Le formulaire client et le contrat automatique viendront quand le contrat de ce gîte sera prêt."}</div>` : `
-    ${next ? `<div class="kpis"><div class="kpi" style="border-color:var(--ok)"><span class="l">Prochaine arrivée</span><span class="v">${esc(next.client)}</span><span class="s">${dateShort(next.arr)} → ${dateShort(next.dep)} · ${pers(next)} pers. · ${esc(next.canal || "")} · ${esc(next._e.txt)}</span></div>
+    ${next ? `<div class="kpis"><div class="kpi" style="border-color:var(--ok)"><span class="l">Prochaine arrivée</span><span class="v">${esc(next._nom)}</span><span class="s">${dateShort(next.arr)} → ${dateShort(next.dep)} · ${pers(next)} pers. · ${esc(next.canal || "")} · ${esc(next._e.txt)}</span></div>
       <div class="kpi"><span class="l">À traiter</span><span class="v num">${urg.length}</span><span class="s">${urg.length ? "contrat à envoyer (moins de 3 semaines) ou à faire signer (moins d'une semaine)" : "rien d'urgent"}</span></div></div>` : ""}
     <div class="toolbar" style="margin:14px 0 12px">
       <div class="seg">${[["avenir", "À venir"], ["afaire", "Pas terminées"], ["tout", "Toutes"]].map(([k, l]) => `<button data-act="vue" data-k="${k}" aria-pressed="${k === st.vue}">${l}</button>`).join("")}</div>
@@ -104,7 +104,7 @@ function draw() {
     </div>` : ""}
     ${L.length ? `<div class="tablewrap card" style="padding:0"><table class="t ct"><thead><tr>${th("arr", "Séjour")}${th("client", "Client")}${th("pers", "Pers.", 1)}${th("canal", "Canal")}${th("etape", "Étape")}<th class="c" title="Formulaire envoyé au client">Formulaire</th><th class="c" title="Contrat envoyé (DocuSign)">Contrat<br>envoyé</th><th class="c" title="Contrat signé">Contrat<br>signé</th><th class="c" title="Remerciements envoyés">Remer&shy;ciements</th><th>Commentaire</th></tr></thead><tbody>
       ${L.map(s => { const a = alerte(s), nx = next && s.id === next.id, ok = auto && s.statut === "Confirmée"; return `<tr style="${s.statut !== "Confirmée" ? "opacity:.5;text-decoration:line-through" : ""}${a === "bad" ? ";background:var(--danger-soft)" : a === "wait" ? ";background:var(--warn-soft)" : nx ? ";background:var(--ok-soft)" : ""}">
-        <td>${s.arr.slice(0, 4) === s.dep.slice(0, 4) ? dateShort(s.arr).slice(0, 5) : dateShort(s.arr)} → ${dateShort(s.dep)}</td><td class="wrap">${ok ? `<button class="linkbtn" data-act="fiche" data-id="${esc(s.id)}" title="Ouvrir la fiche client">${esc(s.client)}</button>` : esc(s.client)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal || "")}</td><td>${pillEtape(s._e)}</td>${box(s, "form")}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted wrap" style="min-width:90px;max-width:200px" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
+        <td>${s.arr.slice(0, 4) === s.dep.slice(0, 4) ? dateShort(s.arr).slice(0, 5) : dateShort(s.arr)} → ${dateShort(s.dep)}</td><td class="wrap">${ok ? `<button class="linkbtn" data-act="fiche" data-id="${esc(s.id)}" title="Ouvrir la fiche client">${esc(s._nom)}</button>` : esc(s._nom)}</td><td class="r num">${pers(s)}</td><td>${esc(s.canal || "")}</td><td>${pillEtape(s._e)}</td>${box(s, "form")}${box(s, "envoye")}${box(s, "signe")}${box(s, "merci")}<td class="muted wrap" style="min-width:90px;max-width:200px" title="${esc(s.m?.comment || s.ct?.comment || "")}">${esc(s.m?.comment || s.ct?.comment || "")}</td></tr>`; }).join("")}
       </tbody><tfoot><tr><td colspan="10">${L.length} réservation${L.length > 1 ? "s" : ""}</td></tr></tfoot></table></div>` : `<div class="card empty">Aucune réservation ne correspond.</div>`}
     ${auto ? `<p class="muted small">Cliquez sur le nom du client pour ouvrir sa fiche (formulaire, réponses, contrat).</p>` : `<p class="muted small">Le formulaire client et le contrat automatique viendront pour ${esc(ent?.nom || "ce gîte")} quand son contrat sera prêt. Le suivi par cases à cocher fonctionne déjà.</p>`}`}`;
 }
@@ -128,7 +128,7 @@ async function onChange(e) {
   if (t.dataset.act === "ct") {
     const s = ctx.store.get(COL_SEJ, t.dataset.id); if (!s) return;
     const ct = { ...(s.ct || {}) }; if (t.checked) ct[t.dataset.k] = true; else if (t.dataset.k === "form") ct.form = false; else delete ct[t.dataset.k];
-    const data = { ...s, ct }; delete data.id; delete data.owner;
+    const data = { ...s, ct }; delete data.id; delete data.owner; delete data._e; delete data._nom;
     try { await ctx.store.put(COL_SEJ, s.id, data); } catch (err) { toast("Erreur : " + err.message); }
   }
 }
