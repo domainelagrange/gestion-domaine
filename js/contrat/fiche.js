@@ -15,6 +15,8 @@ export const ficheId = sejId => "fc-" + sejId;
 export const ficheDe = (store, sejId) => store.get(COL_FC, ficheId(sejId));
 /* uniquement le gîte La Grange pour l'instant (pas de contrat pour les chambres d'hôtes) */
 export const avecContrat = s => s?.ent === "grange";
+/* nom affiché du client : le « Nom du locataire » corrigé sur la fiche s'il y en a un, sinon le nom de la réservation eviivo (jamais modifiée) */
+export const nomClient = (store, s) => String(ficheDe(store, s.id)?.contrat?.nom || "").trim() || s.client || "";
 
 const jeton = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); };
 export const lienFormulaire = (token, l) => new URL(`formulaire.html?t=${token}${l && l !== "fr" ? "&l=" + l : ""}`, location.href.split("#")[0]).href;
@@ -107,7 +109,7 @@ function dessiner() {
     : s.ct?.form ?? f.envoyeLe ? `<span class="pill wait">envoyé${f.envoyeLe ? " le " + dateShort(f.envoyeLe) : ""}, pas encore rempli</span>` : `<span class="pill off">pas encore envoyé</span>`;
   const formOk = s.ct?.form ?? !!f.envoyeLe;
   const auto = d._auto, sal = salutDe(s, f);
-  dlg.innerHTML = `<div class="dh"><h2>Fiche client · ${esc(s.client)} <span class="muted small" style="font-weight:500">${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
+  dlg.innerHTML = `<div class="dh"><h2>Fiche client · ${esc(nomClient(ctx.store, s))} <span class="muted small" style="font-weight:500">${dateShort(s.arr)} → ${dateShort(s.dep)} · N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-a="close" aria-label="Fermer">✕</button></div>
   <div class="db form" style="max-height:76vh">
     <h3>Formulaire client ${etat} ${rep ? "" : `<label style="font-size:13px;font-weight:500;text-transform:none;letter-spacing:0;display:inline-flex;gap:6px;align-items:center;margin-left:6px"><input type="checkbox" data-s2="form" ${formOk ? "checked" : ""}> formulaire envoyé</label>`}</h3>
     <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -182,9 +184,9 @@ async function assurerJeton() {
   if (f?.token) return f;
   return enregistrer({ token: jeton(), lang: f?.lang || "fr" });
 }
-/* civilité et nom de la salutation : choix fait sur la fiche, sinon la réponse du client, sinon deviné du nom */
+/* civilité et nom de la salutation : choix fait sur la fiche, sinon la réponse du client, sinon deviné du nom (corrigé sur la fiche, sinon réponse du client, sinon eviivo) */
 function salutDe(s, f = {}) {
-  const rep = f.reponses || {}, nomComplet = rep.nom || s.client;
+  const rep = f.reponses || {}, nomComplet = String(f.contrat?.nom || "").trim() || rep.nom || s.client;
   const auto = rep.civ || civiliteDuPrenom(nomComplet, s.client);
   const civ = f.civ === "f" || f.civ === "m" ? f.civ : f.civ === "x" ? "" : auto;
   return { choix: ["f", "m", "x"].includes(f.civ) ? f.civ : "auto", auto, civ, nom: f.nomSalut || nomDeFamille(nomComplet, s.client), prenom: prenomDe(nomComplet, s.client) };
