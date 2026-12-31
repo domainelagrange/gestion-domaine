@@ -20,9 +20,9 @@ const smtp = GPASS
 
 type R = { date: string; h1: string; h2: string; duree?: number; ch: string; nom: string; email: string; n: number; temp?: string; supp?: number;
   demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string; tel?: string; note?: string; annulePar?: string };
-type L = "fr" | "de" | "en";
+type L = "fr" | "de" | "en" | "it" | "es" | "nl";
 const CH: Record<string, string> = { Auto: "Automobile", Train: "Train", Textile: "Textile", Jouet: "Jouet", Onirique: "L'Onirique" };
-const LOC = { fr: "fr-FR", de: "de-DE", en: "en-GB" };
+const LOC = { fr: "fr-FR", de: "de-DE", en: "en-GB", it: "it-IT", es: "es-ES", nl: "nl-NL" };
 const T = {
   fr: {
     confirmation: ["Votre réservation de l'espace détente", "C'est réservé ! Nous préparons l'espace détente de L'Inspiration pour vous."],
@@ -53,6 +53,36 @@ const T = {
     supp: (e: number) => `2½-hour extra: €${e}, payable on site.`, dem: "You asked for 2½ hours: we'll confirm as soon as possible whether it is available.",
     lien: "View or cancel my booking", nouvelle: "Book another slot", fin: "See you soon,", sig: "The Domaine La Grange team",
     h: (h: string) => h, de: "from", a: "to"
+  },
+  it: {
+    confirmation: ["La vostra prenotazione dell'area relax", "Prenotazione confermata! Prepariamo per voi l'area relax de L'Inspiration."],
+    modification: ["La vostra prenotazione dell'area relax è stata modificata", "Abbiamo modificato la vostra prenotazione dell'area relax. Ecco il nuovo orario."],
+    annulation: ["Prenotazione dell'area relax annullata", "La vostra prenotazione dell'area relax è annullata."],
+    rappel: ["Promemoria: l'area relax vi aspetta", "Un breve promemoria: il vostro momento nell'area relax de L'Inspiration inizia tra poco."],
+    bonjour: (n: string) => `Buongiorno ${n},`, quand: "Quando", ch: "Camera", pers: "Persone", sauna: "Sauna", sansSauna: "niente sauna",
+    supp: (e: number) => `Supplemento 2 ore e 30: ${e} €, da pagare in loco.`, dem: "Avete richiesto 2 ore e 30: vi confermeremo al più presto se è disponibile.",
+    lien: "Vedi o annulla la prenotazione", nouvelle: "Prenota un'altra fascia", fin: "A presto,", sig: "Il team del Domaine La Grange",
+    h: (h: string) => h, de: "dalle", a: "alle"
+  },
+  es: {
+    confirmation: ["Su reserva de la zona de relajación", "¡Reserva confirmada! Preparamos para usted la zona de relajación de L'Inspiration."],
+    modification: ["Su reserva de la zona de relajación ha sido modificada", "Hemos modificado su reserva de la zona de relajación. Este es el nuevo horario."],
+    annulation: ["Reserva de la zona de relajación cancelada", "Su reserva de la zona de relajación está cancelada."],
+    rappel: ["Recordatorio: la zona de relajación le espera", "Un pequeño recordatorio: su momento en la zona de relajación de L'Inspiration empieza pronto."],
+    bonjour: (n: string) => `Hola, ${n}:`, quand: "Cuándo", ch: "Habitación", pers: "Personas", sauna: "Sauna", sansSauna: "sin sauna",
+    supp: (e: number) => `Suplemento 2 horas y media: ${e} €, a pagar en el establecimiento.`, dem: "Ha solicitado 2 horas y media: le confirmaremos lo antes posible si está disponible.",
+    lien: "Ver o cancelar mi reserva", nouvelle: "Reservar otro turno", fin: "Hasta pronto,", sig: "El equipo del Domaine La Grange",
+    h: (h: string) => h, de: "de", a: "a"
+  },
+  nl: {
+    confirmation: ["Uw reservering van de wellnessruimte", "Gereserveerd! We maken de wellnessruimte van L'Inspiration voor u klaar."],
+    modification: ["Uw reservering van de wellnessruimte is gewijzigd", "We hebben uw reservering van de wellnessruimte gewijzigd. Dit is de nieuwe tijd."],
+    annulation: ["Reservering van de wellnessruimte geannuleerd", "Uw reservering van de wellnessruimte is geannuleerd."],
+    rappel: ["Herinnering: de wellnessruimte wacht op u", "Een korte herinnering: uw moment in de wellnessruimte van L'Inspiration begint binnenkort."],
+    bonjour: (n: string) => `Beste ${n},`, quand: "Wanneer", ch: "Kamer", pers: "Personen", sauna: "Sauna", sansSauna: "geen sauna",
+    supp: (e: number) => `Toeslag 2,5 uur: € ${e}, ter plaatse te betalen.`, dem: "U hebt 2,5 uur aangevraagd: we laten u zo snel mogelijk weten of het beschikbaar is.",
+    lien: "Mijn reservering bekijken of annuleren", nouvelle: "Nog een tijdslot reserveren", fin: "Tot binnenkort,", sig: "Het team van Domaine La Grange",
+    h: (h: string) => h, de: "van", a: "tot"
   }
 };
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -64,7 +94,7 @@ const nowParis = () => {
 const mn = (h: string) => { const [a, b] = (h || "").split(":").map(Number); return a * 60 + (b || 0); };
 
 function mail(r: R, quoi: "confirmation" | "modification" | "annulation" | "rappel") {
-  const l: L = (["fr", "de", "en"].includes(r.lang || "") ? r.lang : "fr") as L, t = T[l];
+  const l: L = (Object.keys(T).includes(r.lang || "") ? r.lang : "fr") as L, t = T[l];
   const [sujet, intro] = t[quoi];
   const jour = new Date(r.date + "T12:00:00Z").toLocaleDateString(LOC[l], { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const quand = `${jour}, ${t.de} ${t.h(r.h1)} ${t.a} ${t.h(r.h2)}`;

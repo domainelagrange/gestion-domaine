@@ -11,7 +11,8 @@ const qs = new URLSearchParams(location.search);
 const APERCU = qs.has("apercu"), TOKEN = qs.get("t") || "";
 const LS = "lagrange-espace-detente";
 const JOURS = 60;
-let L = ["fr", "de", "en"].includes(qs.get("l")) ? qs.get("l") : null;
+const CODES = ["fr", "de", "en", "it", "es", "nl"];   // aussi dans mail-spa et spa_reserver (SQL)
+let L = CODES.includes(qs.get("l")) ? qs.get("l") : null;
 let sb = null, dispo = {}, R = { duree: 60, n: 2, temp: "" }, jour = null, err = {}, mine = [];
 
 const T = {
@@ -74,16 +75,76 @@ const T = {
     nouvelle: "Book another slot", invalide: "This booking link is not valid.", erreur: "The page could not load. Please check your connection and try again.",
     contact: "Any question? Contact us: contact@la-grange.alsace", pers: "people", le: "on", de: "from", a: "to",
     apercu: "Preview: nothing is saved."
+  },
+  it: {
+    titre: "Area relax", sous: "L'Inspiration · sauna e vasca idromassaggio privati",
+    intro: "Prenotate un momento tutto per voi nell'area relax de L'Inspiration. Durante la vostra fascia oraria l'area è riservata esclusivamente alla vostra camera.",
+    regles: ["Fascia di 1 ora, inclusa nel soggiorno.", "Desiderate di più? 2 ore e 30 su richiesta, secondo disponibilità (supplemento di 20 € a persona, da pagare in loco).", "Una prenotazione per camera al giorno, fino a 1 ora prima dell'inizio."],
+    jour: "Scegliete il giorno", duree: "Durata", d60: "1 ora", d60s: "inclusa", d150q: "Vorrei 2 ore e 30 (supplemento 20 € / persona), secondo disponibilità", d150n: "Vi confermeremo al più presto se è possibile. La vostra fascia di 1 ora resta comunque prenotata.",
+    mailEnv: "Vi abbiamo inviato un'e-mail di conferma; riceverete un promemoria 30 minuti prima.",
+    heure: "Scegliete l'orario", aucun: "Nessuna fascia libera in questo giorno. Provate un altro giorno.", aucun150: "Nessuna fascia di 2 ore e 30 libera in questo giorno. Provate 1 ora o un altro giorno.",
+    libres: n => n ? `${n} ${n > 1 ? "liberi" : "libero"}` : "completo", vous: "I vostri dati",
+    ch: "La vostra camera", choisir: "Scegliete…", nom: "Nome e cognome", email: "E-mail", tel: "Telefono", n: "Numero di persone",
+    temp: "Temperatura desiderata per la sauna", guide: [["65–70 °C", "prima esperienza o poca abitudine"], ["80 °C", "uso occasionale"], ["90 °C", "abituati alla sauna"]], sans: "Niente sauna",
+    note: "Un messaggio (facoltativo)", supp: "Supplemento da pagare in loco", reserver: "Prenota", envoi: "Prenotazione in corso…",
+    oblig: "Campo obbligatorio", choisirH: "Scegliete un orario.",
+    e_pris: "Spiacenti, questa fascia è appena stata prenotata. Sceglietene un'altra.", e_chambre: "La vostra camera ha già una prenotazione in questo giorno. Per modificarla, annullatela prima (link qui sotto o nella conferma).",
+    e_delai: "Questa fascia non è più prenotabile (al più tardi 1 ora prima).", e_autre: "Non è stato possibile registrare la prenotazione. Riprovate o contattateci.",
+    merci: "Prenotazione confermata!", merci2: "Prepariamo l'area relax per voi.", garder: "Conservate questo link per ritrovare o annullare la prenotazione:",
+    vos: "Le vostre prenotazioni", annuler: "Annulla la prenotazione", annulerOk: "Conferma l'annullamento", annulee: "Prenotazione annullata.", passee: "Fascia oraria passata.",
+    nouvelle: "Prenota un'altra fascia", invalide: "Questo link di prenotazione non è valido.", erreur: "Impossibile caricare la pagina. Verificate la connessione e riprovate.",
+    contact: "Domande? Contattateci: contact@la-grange.alsace", pers: "pers.", le: "il", de: "dalle", a: "alle",
+    apercu: "Anteprima: non viene salvato nulla."
+  },
+  es: {
+    titre: "Zona de relajación", sous: "L'Inspiration · sauna y jacuzzi privados",
+    intro: "Reserve un momento solo para usted en la zona de relajación de L'Inspiration. Durante su turno, el espacio es de uso exclusivo para su habitación.",
+    regles: ["Turno de 1 hora, incluido en su estancia.", "¿Le apetece más? 2 horas y media previa solicitud, según disponibilidad (suplemento de 20 € por persona, a pagar en el establecimiento).", "Una reserva por habitación y día, hasta 1 hora antes del turno."],
+    jour: "Elija el día", duree: "Duración", d60: "1 hora", d60s: "incluida", d150q: "Me gustaría 2 horas y media (suplemento 20 € / persona), según disponibilidad", d150n: "Le confirmaremos lo antes posible si está disponible. En cualquier caso, su turno de 1 hora queda reservado.",
+    mailEnv: "Le hemos enviado un correo de confirmación; recibirá un recordatorio 30 minutos antes.",
+    heure: "Elija la hora", aucun: "No quedan turnos libres ese día. Pruebe con otro día.", aucun150: "No hay turnos de 2 horas y media libres ese día. Pruebe con 1 hora u otro día.",
+    libres: n => n ? `${n} libre${n > 1 ? "s" : ""}` : "completo", vous: "Sus datos",
+    ch: "Su habitación", choisir: "Elija…", nom: "Nombre y apellidos", email: "Correo electrónico", tel: "Teléfono", n: "Número de personas",
+    temp: "Temperatura deseada para la sauna", guide: [["65–70 °C", "primera vez o poca costumbre"], ["80 °C", "uso ocasional"], ["90 °C", "habituales de la sauna"]], sans: "Sin sauna",
+    note: "Un mensaje (opcional)", supp: "Suplemento a pagar en el establecimiento", reserver: "Reservar", envoi: "Reservando…",
+    oblig: "Campo obligatorio", choisirH: "Elija una hora.",
+    e_pris: "Lo sentimos, este turno acaba de ser reservado. Elija otro.", e_chambre: "Su habitación ya tiene una reserva ese día. Para cambiarla, cancélela primero (enlace más abajo o en su confirmación).",
+    e_delai: "Este turno ya no se puede reservar (como máximo 1 hora antes).", e_autre: "No se ha podido guardar la reserva. Inténtelo de nuevo o contáctenos.",
+    merci: "¡Reserva confirmada!", merci2: "Preparamos la zona de relajación para usted.", garder: "Guarde este enlace para consultar o cancelar su reserva:",
+    vos: "Sus reservas", annuler: "Cancelar la reserva", annulerOk: "Confirmar la cancelación", annulee: "Reserva cancelada.", passee: "Turno pasado.",
+    nouvelle: "Reservar otro turno", invalide: "Este enlace de reserva no es válido.", erreur: "No se ha podido cargar la página. Compruebe su conexión e inténtelo de nuevo.",
+    contact: "¿Alguna pregunta? Contáctenos: contact@la-grange.alsace", pers: "pers.", le: "el", de: "de", a: "a",
+    apercu: "Vista previa: no se guarda nada."
+  },
+  nl: {
+    titre: "Wellnessruimte", sous: "L'Inspiration · privésauna en bubbelbad",
+    intro: "Reserveer een moment helemaal voor uzelf in de wellnessruimte van L'Inspiration. Tijdens uw tijdslot is de ruimte uitsluitend voor uw kamer gereserveerd.",
+    regles: ["Tijdslot van 1 uur, inbegrepen bij uw verblijf.", "Liever langer? 2,5 uur op aanvraag, afhankelijk van beschikbaarheid (toeslag van € 20 per persoon, ter plaatse te betalen).", "Eén reservering per kamer per dag, tot uiterlijk 1 uur van tevoren."],
+    jour: "Kies de dag", duree: "Duur", d60: "1 uur", d60s: "inbegrepen", d150q: "Ik wil graag 2,5 uur (toeslag € 20 / persoon), afhankelijk van beschikbaarheid", d150n: "We laten u zo snel mogelijk weten of het kan. Uw tijdslot van 1 uur blijft in elk geval gereserveerd.",
+    mailEnv: "We hebben u een bevestiging per e-mail gestuurd; 30 minuten van tevoren krijgt u een herinnering.",
+    heure: "Kies de tijd", aucun: "Op deze dag is niets meer vrij. Probeer een andere dag.", aucun150: "Op deze dag is geen 2,5 uur vrij. Probeer 1 uur of een andere dag.",
+    libres: n => n ? `${n} vrij` : "vol", vous: "Uw gegevens",
+    ch: "Uw kamer", choisir: "Kies…", nom: "Naam", email: "E-mail", tel: "Telefoon", n: "Aantal personen",
+    temp: "Gewenste saunatemperatuur", guide: [["65–70 °C", "eerste keer of weinig ervaring"], ["80 °C", "af en toe"], ["90 °C", "ervaren saunaganger"]], sans: "Geen sauna",
+    note: "Een berichtje (optioneel)", supp: "Toeslag ter plaatse te betalen", reserver: "Reserveren", envoi: "Bezig met reserveren…",
+    oblig: "Verplicht veld", choisirH: "Kies een tijd.",
+    e_pris: "Helaas is dit tijdslot net gereserveerd. Kies een ander tijdslot.", e_chambre: "Uw kamer heeft op deze dag al een reservering. Wilt u deze wijzigen, annuleer ze dan eerst (link hieronder of in uw bevestiging).",
+    e_delai: "Dit tijdslot kan niet meer worden gereserveerd (uiterlijk 1 uur van tevoren).", e_autre: "De reservering kon niet worden opgeslagen. Probeer het opnieuw of neem contact met ons op.",
+    merci: "Gereserveerd!", merci2: "We maken de wellnessruimte voor u klaar.", garder: "Bewaar deze link om uw reservering terug te vinden of te annuleren:",
+    vos: "Uw reserveringen", annuler: "Annuleren", annulerOk: "Annulering bevestigen", annulee: "Reservering geannuleerd.", passee: "Tijdslot voorbij.",
+    nouvelle: "Nog een tijdslot reserveren", invalide: "Deze reserveringslink is niet geldig.", erreur: "De pagina kon niet worden geladen. Controleer uw verbinding en probeer het opnieuw.",
+    contact: "Vragen? Neem contact op: contact@la-grange.alsace", pers: "pers.", le: "op", de: "van", a: "tot",
+    apercu: "Voorbeeld: er wordt niets opgeslagen."
   }
 };
-const LANGS = [["fr", "FR"], ["de", "DE"], ["en", "EN"]];
+const LANGS = CODES.map(c => [c, c.toUpperCase()]);
 const t = k => T[L][k];
-const loc = () => ({ fr: "fr-FR", de: "de-DE", en: "en-GB" }[L]);
-const langNav = () => { const n = (navigator.language || "fr").slice(0, 2); return ["fr", "de", "en"].includes(n) ? n : "en"; };
+const loc = () => ({ fr: "fr-FR", de: "de-DE", en: "en-GB", it: "it-IT", es: "es-ES", nl: "nl-NL" }[L]);
+const langNav = () => { const n = (navigator.language || "fr").slice(0, 2); return CODES.includes(n) ? n : "en"; };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const dateL = s => new Date(s + "T12:00:00").toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long" });
-const heure = h => L === "en" ? h : L === "de" ? h + " Uhr" : h.replace(":", "h");
+const heure = h => L === "fr" ? h.replace(":", "h") : L === "de" ? h + " Uhr" : h;
 const plage = r => `${heure(r.h1)} – ${heure(r.h2)}`;
 const lien = tok => `${location.origin}${location.pathname}?t=${tok}&l=${L}`;
 const nomCh = id => (CHAMBRES.find(c => c[0] === id) || [, id])[1];
@@ -234,7 +295,7 @@ async function voir(tok, confirmer) {
   let r;
   try { const { data, error } = await sb.rpc("spa_lire", { t: tok }); if (error) throw error; r = data; } catch (e) { console.error(e); return fatal("erreur"); }
   if (!r) return fatal("invalide");
-  if (!qs.get("l") && ["fr", "de", "en"].includes(r.lang)) L = r.lang;
+  if (!qs.get("l") && CODES.includes(r.lang)) L = r.lang;
   const etat = r.statut === "annule" ? t("annulee") : r.passe ? t("passee") : "";
   $("#fc").innerHTML = head() + hero() + `<div class="card done" style="margin-top:16px"><div class="big">${esc(dateL(r.date))}</div>
     <p style="font-size:17px;font-weight:600;margin:0 0 6px">${esc(plage(r))}</p>
