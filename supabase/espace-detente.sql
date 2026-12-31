@@ -98,7 +98,7 @@ begin
     'nom', left(trim(r->>'nom'), 80), 'email', left(trim(r->>'email'), 120), 'tel', left(trim(r->>'tel'), 30),
     'n', (r->>'n')::int, 'temp', r->>'temp', 'supp', case when du = 150 then 20 * (r->>'n')::int else 0 end,
     'note', left(coalesce(r->>'note', ''), 500), 'demande150', coalesce((r->>'demande150')::boolean, false),
-    'token', tok, 'statut', 'ok', 'lang', case when l in ('fr', 'de', 'en') then l else 'fr' end,
+    'token', tok, 'statut', 'ok', 'lang', case when l in ('fr', 'de', 'en', 'it', 'es', 'nl') then l else 'fr' end,
     'creeLe', to_char(public.spa_maintenant(), 'YYYY-MM-DD"T"HH24:MI')), null);
   return jsonb_build_object('ok', true, 'token', tok);
 end $$;

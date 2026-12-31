@@ -445,7 +445,7 @@ function ouvrirResa(id, conf) {
       ${r.supp ? `<dt>Supplément</dt><dd>${eur(r.supp)} à régler sur place</dd>` : ""}
       ${r.note ? `<dt>Petit mot</dt><dd>${esc(r.note)}</dd>` : ""}
       <dt>Mails</dt><dd>${[r.mailConfLe && "confirmation envoyée", r.mailModifLe && "modification envoyée", r.rappelLe && "rappel envoyé", r.mailAnnulLe && "annulation envoyée"].filter(Boolean).join(" · ") || "aucun pour l'instant"}</dd>
-      <dt>Réservé le</dt><dd>${r.creeLe ? esc(dateShort(r.creeLe.slice(0, 10)) + " à " + hfmt(r.creeLe.slice(11, 16))) : "—"}${r.lang && r.lang !== "fr" ? ` · page en ${r.lang === "de" ? "allemand" : "anglais"}` : ""}</dd>
+      <dt>Réservé le</dt><dd>${r.creeLe ? esc(dateShort(r.creeLe.slice(0, 10)) + " à " + hfmt(r.creeLe.slice(11, 16))) : "—"}${r.lang && r.lang !== "fr" ? ` · page en ${({ de: "allemand", en: "anglais", it: "italien", es: "espagnol", nl: "néerlandais" })[r.lang] || r.lang}` : ""}</dd>
     </dl>`,
     r.statut === "annule" ? `<button class="btn danger" type="button" data-act="wkdel" data-id="${esc(id)}" style="margin-right:auto">${conf ? "Confirmer la suppression" : "Supprimer"}</button>`
       : `<button class="btn danger" type="button" data-act="wkann" data-id="${esc(id)}" style="margin-right:auto">${conf ? "Confirmer l'annulation" : "Annuler la réservation"}</button>`
