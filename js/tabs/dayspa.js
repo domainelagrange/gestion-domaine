@@ -4,6 +4,7 @@ import { settings, saveSettings, DEFAULTS } from "../settings.js";
 import { CRENEAUX, hm, mn, nomChambre } from "../spa/creneaux.js";
 import { spaParMois } from "../ca/calc.js";
 import { params as caParams } from "../ca/data.js";
+import { COL_CARNET, FORMULES, demandesOuvertes, etiquettes, ouverte, titre } from "../carnet/regles.js";
 import { grilleSemaine, evSpa, lundi, plusJ, semaineLbl } from "../cal/semaine.js";
 
 const C = "dayspa", DRAFT = "lagrange-dayspa-brouillon";
@@ -13,7 +14,7 @@ const GUIDE = [["65–70 °C", "première expérience ou personne peu habituée"
 const PREP_ASK = "Afin de préparer votre espace bien-être dans les meilleures conditions, pourriez-vous nous indiquer par retour de mail :";
 
 let ctx, root, D, S, LOGO_URI = "img/logo-domaine.jpg";
-const blank = () => ({ id: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", acompteManuel: "", viaBon: false, lien: "",
+const blank = () => ({ id: null, carnetId: null, f: "detente", civ: "Madame", nom: "", email: "", tel: "", date: "", h1: "14:00", h2: "18:00", n: 2, prixManuel: "", acompteManuel: "", viaBon: false, lien: "",
   r: { M: 0, L: 0, XL: 0 }, c: { M: 0, L: 0, XL: 0 }, temp: "", ask: { r: true, c: true, t: true }, note: "", acompteRecu: false, statut: "a_confirmer" });
 const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
 const setP = (o, p, v) => { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => { a[k] = a[k] ?? {}; a = a[k]; }); a[ks.at(-1)] = v; };
@@ -105,6 +106,12 @@ export default {
   mount(el, c) {
     ctx = c; root = el; S = settings().dayspa;
     try { const j = JSON.parse(localStorage.getItem(DRAFT) || "null"); D = j ? { ...blank(), ...j } : blank(); } catch (e) { D = blank(); }
+    /* demande du carnet : la fiche est préremplie ; la demande passe en « validée » quand la réservation est enregistrée */
+    const dm = c.opts?.demande;
+    if (dm && (!(D.nom.trim() || D.email.trim()) || D.carnetId === dm.carnetId || confirm(`La fiche Day Spa contient déjà ${D.nom.trim() || D.email.trim()}. La remplacer par la demande du carnet ?`))) {
+      D = { ...blank(), carnetId: dm.carnetId, nom: dm.nom, email: dm.email, tel: dm.tel, date: dm.date, f: dm.f || "detente" };
+      D.n = dm.n || (GRANGE(D.f) ? 2 : 1); D.h1 = dm.h1 || S.debut[D.f] || ""; D.h2 = ""; autoEnd();
+    }
     // logo intégré au mail copié (Gmail ne peut pas lire une image locale)
     fetch("img/logo-domaine.jpg").then(r => r.blob()).then(bl => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); })).then(u => { LOGO_URI = u; render(); }).catch(() => { });
     el.innerHTML = `
@@ -191,7 +198,7 @@ export default {
   },
   update(cols) {
     if (cols.has("*") || cols.has("config")) { S = settings().dayspa; if (!$("#reglages")?.open) fillSettings(); render(); }
-    if (cols.has("*") || cols.has(C) || cols.has("bons") || cols.has(SC)) { drawHist(); drawCal(); if ($("#dsDlg")?.open && fiche) drawFiche(true); }
+    if (cols.has("*") || cols.has(C) || cols.has("bons") || cols.has(SC) || cols.has(COL_CARNET)) { drawHist(); drawCal(); if ($("#dsDlg")?.open && fiche) drawFiche(true); }
   }
 };
 
@@ -317,6 +324,8 @@ async function saveRes(silent) {
   if (pays(rec).length) rec.acompteRecu = etat(rec).acOk;
   try {
     await ctx.store.put(C, D.id, rec);
+    const dm = D.carnetId && ctx.store.get(COL_CARNET, D.carnetId);
+    if (dm && ouverte(dm)) await ctx.store.patch(COL_CARNET, dm.id, { statut: "validee", closLe: todayS() });
     if (!silent) {
       toast("Réservation enregistrée");
       const id = D.id; if (editing) { newClient(); showSub("hist"); openFiche(id); } else render();
@@ -381,21 +390,23 @@ function drawCal() {
   $("#dcLbl").textContent = monthLabel(calM);
   const by = {}; ctx.store.list(C).filter(r => r.statut !== "annule" && r.date).forEach(r => (by[r.date] ||= []).push(r));
   Object.values(by).forEach(l => l.sort((a, b) => (a.h1 || "").localeCompare(b.h1 || "")));
+  const dem = demandesOuvertes(ctx.store).filter(r => r.quoi === "dayspa");
   const y = calM.getFullYear(), m = calM.getMonth(), first = new Date(y, m, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
   let h = ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"].map(d => `<div class="dow">${d}</div>`).join(""); const t = todayS();
   for (let i = 0; i < 42; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i); if (i >= 35 && d.getMonth() !== m) break;
     const s = ymd(d), rs = by[s] || [];
     const cls = ["day", d.getMonth() !== m ? "out" : "", holidayName(s) ? "ferie" : (isWE(s) ? "we" : ""), s === t ? "today" : ""].join(" ");
-    h += `<button class="${cls}" data-act="cday" data-d="${s}" aria-pressed="${s === calDay}" aria-label="${dayLong(s)}${rs.length ? `, ${rs.length} Day Spa` : ""}"><span class="num">${d.getDate()}</span><span class="marks">${rs.slice(0, 4).map(r => `<i class="${GRANGE(r.f) ? "full" : ""}"></i>`).join("")}</span></button>`;
+    h += `<button class="${cls}" data-act="cday" data-d="${s}" aria-pressed="${s === calDay}" aria-label="${dayLong(s)}${rs.length ? `, ${rs.length} Day Spa` : ""}"><span class="num">${d.getDate()}</span><span class="marks">${rs.slice(0, 4).map(r => `<i class="${GRANGE(r.f) ? "full" : ""}"></i>`).join("")}${dem.some(r => r.date === s) ? `<i class="dem"></i>` : ""}</span></button>`;
   }
   $("#dcCal").innerHTML = h;
-  const dl = by[calDay] || [];
+  const dl = by[calDay] || [], dms = dem.filter(r => r.date === calDay);
   $("#dcTitle").textContent = dayLong(calDay) + (holidayName(calDay) ? " · " + holidayName(calDay) : "");
   $("#dcList").innerHTML = (dl.length ? `<div class="list">${dl.map(r => `<div class="item click" data-act="open" data-id="${r.id}" style="cursor:pointer"><span class="stripe" style="--cc:${GRANGE(r.f) ? "var(--accent)" : "var(--line)"}"></span>
       <div class="main"><span class="t">${esc(hfmt(r.h1))}${r.h2 ? "–" + esc(hfmt(r.h2)) : ""} · ${esc(NOMS[r.f] || "")} · ${esc(r.nom || "")}</span><span class="s">${r.n} pers. · ${LIEU(r.f)} · ${eur(r.total)}</span></div>
       <div class="side2">${pillPay(r)}</div></div>`).join("")}</div>` : `<div class="card empty">Aucun Day Spa ce jour-là.</div>`)
-    + `<p class="muted small">Point plein : Détente ou Privilège (gîte La Grange). Point vide : Express ou Relaxation (L'Inspiration).</p>`;
+    + dms.map(r => `<p class="note" style="margin:8px 0 0">Demande en attente : <button type="button" class="linkbtn" data-act="dem" data-id="${esc(r.id)}">${esc([hfmt(r.h1), FORMULES[r.f], r.nom || titre(r), r.n ? r.n + " pers." : ""].filter(Boolean).join(" · "))}</button></p>`).join("")
+    + `<p class="muted small">Point plein : Détente ou Privilège (gîte La Grange). Point vide : Express ou Relaxation (L'Inspiration). Point orange : demande en attente (carnet).</p>`;
 }
 
 /* ---------- semaine, façon agenda : Day Spa + réservations de l'espace détente par les clients des chambres (grille partagée avec le tableau de bord) ---------- */
@@ -406,10 +417,12 @@ function drawWeek() {
   $("#wkLbl").textContent = semaineLbl(wk);
   const tete = d => { const fj = ctx.store.list(SC).find(r => r.date === d && r.type === "ferme" && r.statut !== "annule" && r.jour);
     return d >= t ? `<button type="button" class="linkbtn wkday" data-act="${fj ? "wkferme" : "wkfermeJour"}" ${fj ? `data-id="${esc(fj.id)}"` : `data-d="${d}"`}>${fj ? "Rouvrir la journée" : "Fermer la journée"}</button>` : ""; };
+  const etiq = d => etiquettes(ctx.store, d, caParams(ctx.store), r => r.quoi === "dayspa");
+  const bande = Array.from({ length: 7 }, (_, i) => plusJ(wk, i)).some(etiq) ? { bandeau: etiq, bandeauLbl: "Sans heure" } : {};
   const nouv = ctx.store.list(SC).filter(r => r.type === "client" && r.statut !== "annule" && !r.vuLe && r.date >= t).sort((a, b) => (a.date + a.h1).localeCompare(b.date + b.h1));
   $("#dcWeek").innerHTML = (nouv.length ? `<div class="note info wknew"><b>${nouv.length} nouvelle${nouv.length > 1 ? "s" : ""} réservation${nouv.length > 1 ? "s" : ""} de l'espace détente</b> : ${nouv.map(r => `<button type="button" class="linkbtn" data-act="wkres" data-id="${esc(r.id)}">${esc(dayLong(r.date))} ${esc(hfmt(r.h1))} · ${esc(nomChambre(r.ch))} · ${esc(r.nom)}${r.demande150 && r.duree !== 150 ? " (demande 2 h 30)" : ""}</button>`).join(" · ")}</div>` : "")
-    + grilleSemaine({ wk, tete, evenements: d => evSpa(ctx.store, d, { dur: Object.fromEntries(Object.entries(S.dur || {}).map(([k, v]) => [k, num(v)])), libres: true }) })
-    + `<p class="wkleg muted small"><span><i class="gr"></i>Day Spa gîte La Grange</span><span><i class="in"></i>Day Spa L'Inspiration</span><span><i class="cl"></i>Clients des chambres</span><span><i class="fe"></i>Fermé</span><span><i class="libre"></i>Créneau libre (cliquer pour le fermer)</span></p>`;
+    + grilleSemaine({ wk, tete, ...bande, evenements: d => evSpa(ctx.store, d, { dur: Object.fromEntries(Object.entries(S.dur || {}).map(([k, v]) => [k, num(v)])), libres: true }) })
+    + `<p class="wkleg muted small"><span><i class="gr"></i>Day Spa gîte La Grange</span><span><i class="in"></i>Day Spa L'Inspiration</span><span><i class="cl"></i>Clients des chambres</span><span><i class="fe"></i>Fermé</span><span><i class="dm"></i>Demande en attente (carnet)</span><span><i class="libre"></i>Créneau libre (cliquer pour le fermer)</span></p>`;
 }
 function dlgSimple(titre, corps, actions) {
   fiche = null; const d = $("#dsDlg");
@@ -561,6 +574,7 @@ function onClick(ev) {
   if (a === "saveRes") saveRes(false);
   if (a === "hsort") { const k = b.dataset.k; hsort = hsort?.k === k ? { k, dir: -hsort.dir } : { k, dir: 1 }; drawHist(); }
   if (a === "open") openFiche(b.dataset.id);
+  if (a === "dem") ctx.go("carnet", { fiche: b.dataset.id });
   if (a === "cday") { calDay = b.dataset.d; drawCal(); }
   if ((a === "mprev" || a === "mnext") && b.dataset.t === "dc") { calM = new Date(calM.getFullYear(), calM.getMonth() + (a === "mprev" ? -1 : 1), 1); drawCal(); }
   if (a === "fclose") $("#dsDlg").close();

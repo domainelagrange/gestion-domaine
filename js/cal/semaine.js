@@ -2,6 +2,7 @@
    Un événement : { s, e (minutes depuis minuit, après minuit : + 24 h), k (classe de couleur), act, id, t (titre), st (détail) }.
    k = "libre" : créneau libre de l'espace détente (bouton en pointillés). */
 import { esc, ymd, todayS, isWE, holidayName } from "../util.js";
+import { demandesOuvertes, FORMULES, titre } from "../carnet/regles.js";
 import { CRENEAUX, NETTOYAGE, hm, mn, fin, nomChambre, SPA_INSPIRATION } from "../spa/creneaux.js";
 
 export const H0 = 8 * 60, H1 = 25 * 60, PXH = 46;   // de 8 h à 1 h du matin, 46 px par heure
@@ -28,8 +29,13 @@ export function evSpa(store, d, { dur = {}, libres = false } = {}) {
     else ev.push({ s, e, k: "cl" + (r.vuLe ? "" : " nouveau"), id: r.id, act: "wkres", t: `${r.vuLe ? "" : "Nouveau · "}${nomChambre(r.ch)}`,
       st: [r.nom, r.n + " pers.", r.duree === 150 ? "2 h 30" : r.demande150 ? "demande 2 h 30" : ""].filter(Boolean).join(" · "), net: true });
   });
+  /* demandes du carnet pas encore validées : affichées, mais elles ne bloquent aucun créneau */
+  demandesOuvertes(store).filter(r => r.quoi === "dayspa" && r.date === d && r.h1).forEach(r => {
+    ev.push({ s: mn(r.h1), e: fin(r.h1, "", Number(dur[r.f]) || 60), k: "dm", id: r.id, act: "dem", t: "En attente" + (FORMULES[r.f] ? " · " + FORMULES[r.f] : ""),
+      st: [r.nom || titre(r), r.n ? r.n + " pers." : ""].filter(Boolean).join(" · ") });
+  });
   if (libres) {
-    const now = new Date(), occ = ev.filter(x => x.k !== "gr");
+    const now = new Date(), occ = ev.filter(x => x.k !== "gr" && x.k !== "dm");
     CRENEAUX.forEach(s => {
       const e = s + 60, quand = new Date(d + "T00:00"); quand.setMinutes(s);
       if (quand < now) return;
@@ -41,15 +47,15 @@ export function evSpa(store, d, { dur = {}, libres = false } = {}) {
 }
 
 /* colonnes côte à côte quand des événements se chevauchent ;
-   les créneaux libres restent à droite d'un Day Spa du gîte La Grange (autre lieu), sans le rétrécir */
+   les créneaux libres restent cliquables à droite d'un Day Spa du gîte La Grange (autre lieu) ou d'une demande en attente */
 function placer(ev) {
-  const vrais = ev.filter(x => x.k !== "libre"), GR = 62;
-  ev.filter(x => x.k === "libre").forEach(x => { x.c = 0; x.nc = 1; if (vrais.some(o => o.k === "gr" && x.s < o.e && o.s < x.e)) x.l = [GR, 100 - GR]; });
+  const vrais = ev.filter(x => x.k !== "libre"), GR = 62, cote = o => o.k === "gr" || o.k === "dm";
+  ev.filter(x => x.k === "libre").forEach(x => { x.c = 0; x.nc = 1; if (vrais.some(o => cote(o) && x.s < o.e && o.s < x.e)) x.l = [GR, 100 - GR]; });
   vrais.sort((a, b) => a.s - b.s || b.e - a.e);
   let grp = [], end = -1;
   const flush = () => { const cols = []; grp.forEach(x => { let c = cols.findIndex(ce => ce <= x.s); if (c < 0) { c = cols.length; cols.push(0); } cols[c] = x.e; x.c = c; }); grp.forEach(x => x.nc = cols.length); grp = []; };
   vrais.forEach(x => { if (x.s >= end) { flush(); end = x.e; } else end = Math.max(end, x.e); grp.push(x); }); flush();
-  if (ev.some(x => x.k === "libre")) vrais.forEach(x => { if (x.k === "gr" && x.nc === 1) x.l = [0, GR]; });
+  if (ev.some(x => x.k === "libre")) vrais.forEach(x => { if (cote(x) && x.nc === 1) x.l = [0, GR]; });
   return ev;
 }
 

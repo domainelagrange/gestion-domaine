@@ -5,7 +5,7 @@
    Option 2 h 30 = deux créneaux qui se suivent, supplément 20 € par personne. */
 export const PAS = 90, NETTOYAGE = 30, SUPP = 20, MAX_PERS = 4;
 export const hm = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-export const mn = h => { const [a, b] = String(h || "").split(":").map(Number); return isNaN(a) ? null : a * 60 + (b || 0); };
+export const mn = h => { if (!h) return null; const [a, b] = String(h || "").split(":").map(Number); return isNaN(a) ? null : a * 60 + (b || 0); };
 export const CRENEAUX = [480, 570, 660, 840, 930, 1020, 1110, 1200, 1290, 1380];   // minutes depuis minuit
 /* chambres qui ont accès à l'espace détente (pas la chambre Jouet ni L'Onirique) */
 export const CHAMBRES = [["Auto", "Automobile"], ["Train", "Train"], ["Textile", "Textile"]];

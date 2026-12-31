@@ -7,6 +7,7 @@ import { lock } from "./lock.js";
 const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const TABS = [
   { id: "accueil", label: "Tableau de bord", roles: ["gestion"], icon: I('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'), load: () => import("./tabs/accueil.js") },
+  { id: "carnet", label: "Carnet", roles: ["gestion"], icon: I('<path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M3.5 7.5H6M3.5 12H6M3.5 16.5H6"/><path d="M10 8h5M10 12h5"/>'), load: () => import("./tabs/carnet.js") },
   { id: "menage", label: "Ménage", roles: ["gestion", "intervenant"], icon: I('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>'), load: () => import("./tabs/menage.js") },
   { id: "bons", label: "Bons cadeaux", roles: ["gestion"], icon: I('<rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6 .9 6-1.5S14 4 12 8z"/>'), load: () => import("./tabs/bons.js") },
   { id: "dayspa", label: "Day Spa", roles: ["gestion"], icon: I('<path d="M12 21c-4-2.5-7-6-7-10a7 7 0 0 1 14 0c0 4-3 7.5-7 10z"/><path d="M12 8v6M9 11h6"/>'), load: () => import("./tabs/dayspa.js") },

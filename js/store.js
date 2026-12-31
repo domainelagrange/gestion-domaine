@@ -7,6 +7,7 @@
     bons           bons et cartes cadeaux
     dayspa         réservations Day Spa
     spa_creneaux   espace détente : réservations des clients des chambres (page espace-detente.html) et créneaux fermés
+    carnet         notes, choses à faire et demandes en cours (js/carnet/regles.js)
     sejours        réservations d'hébergement (id = N° eviivo), avec corrections et suivi du contrat
     ca_paiements   paiements eviivo par carte ou en caisse
     ca_params      réglages CA (ca:main), objectifs (ca:objectifs), historique avant 2025 (ca:historique), imports (ca:imports)
