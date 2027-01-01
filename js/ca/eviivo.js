@@ -4,6 +4,7 @@
   Trois rapports reconnus : « Toutes les réservations » (CSV), « Rapport OTA » (commissions), « Paiements et remboursements ».
 */
 import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe } from "./calc.js";
+import { paysDuTel } from "../facture/calc.js";
 
 /* Titres reconnus pour chaque colonne (export en français ou en anglais, variantes d'eviivo) */
 const H = {
@@ -20,7 +21,9 @@ const H = {
   total: ["total", "total amount", "montant total", "booking total"],
   source: ["source", "booking source"],
   statut: ["statut", "status", "booking status"],
-  notes: ["notes", "note", "comments"]
+  notes: ["notes", "note", "comments"],
+  /* pour les factures : part hébergement du total, extras achetés en ligne, indicatif du téléphone */
+  rch: ["revenu de chambre", "room revenue"], extras: ["extras achetes en ligne", "extras purchased online"], societe: ["companyname", "company name", "company", "societe"], tel: ["telephone 1", "telephone", "phone 1", "phone"]
 };
 const KINDS = {
   resa: { need: [H.n, H.arr], label: "Réservations" },
@@ -60,7 +63,12 @@ export function parseResa(rows, det, P) {
       canal: normCanal(src), ical: src === "ical1",
       statut: normStatut(r[I.statut]), montant,
       resaLe: parseDate(r[I.resaLe]),
-      fcb: montant === 0 ? 0 : fraisBookingDesNotes(r[I.notes])
+      fcb: montant === 0 ? 0 : fraisBookingDesNotes(r[I.notes]),
+      prenomF: String(r[I.prenom] ?? "").trim(), nomF: String(r[I.nom] ?? "").trim(),
+      rch: I.rch >= 0 ? parseNum(r[I.rch]) ?? undefined : undefined,
+      extras: I.extras >= 0 ? String(r[I.extras] ?? "").trim() : undefined,
+      societe: I.societe >= 0 ? String(r[I.societe] ?? "").trim() : undefined,
+      paysTel: I.tel >= 0 ? paysDuTel(r[I.tel]) : undefined // seul le pays est gardé, pas le numéro
     });
   }
   return { items: out, unknownEtabs: [...unknownEtabs] };
@@ -141,7 +149,7 @@ export function parseCSV(text) {
 
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
    existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : Set des id déjà connus */
-const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb"];
+const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
 export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = new Set(), P }) {
   const debut = P.debutEviivo || "0000";
   const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0 };
@@ -152,7 +160,7 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
     const prev = existing.get(r.id);
     const base = work.get(r.id) || (prev ? structuredClone(prev) : { id: r.id });
     const before = JSON.stringify(IMPORT_KEYS.map(k => base[k] ?? null));
-    for (const k of IMPORT_KEYS) base[k] = r[k];
+    for (const k of IMPORT_KEYS) if (r[k] !== undefined) base[k] = r[k];
     delete base.fx; base.src = "eviivo";
     const after = JSON.stringify(IMPORT_KEYS.map(k => base[k] ?? null));
     work.set(r.id, base);
