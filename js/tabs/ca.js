@@ -2,7 +2,7 @@
    Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
 import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
 import { presencesTaxe, caPeriode, calc, carteInfo, fraisConnus, fraisDe, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
-import { detect, parseResa, parseOta, parsePaie, parseCharges, parseSumup, lireRecapBanque, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
+import { detect, parseResa, parseOta, parsePaie, parseCharges, parseClients, parseSumup, lireRecapBanque, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
 import { COL_FC, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
@@ -537,7 +537,8 @@ function drawImport() {
         <li><b>Toutes les réservations</b> (CSV) : dates d'arrivée, annulées incluses.</li>
         <li><b>Rapport OTA</b> : Check In From / To, tous les canaux, export Excel.</li>
         <li><b>Paiements et remboursements</b> : dates de paiement, avec la colonne « Réservation ».</li>
-        <li><b>Guest and Owner Charges</b> (pour les factures) : suppléments et remises du mois, export Excel.</li></ol>
+        <li><b>Guest and Owner Charges</b> (pour les factures) : suppléments et remises du mois, export Excel.</li>
+        <li><b>Guests</b> (pour les factures) : pays et adresses des clients du mois, export Excel.</li></ol>
       <p class="muted small"><b>SumUp</b> (facultatif) : l'export des transactions du mois, en CSV. Il met les frais exacts sur les paiements par lecteur de carte. Sans lui, ils sont calculés au taux des réglages.</p>
       <p class="muted small"><b>Banque</b> : le récapitulatif mensuel des frais d'encaissement, en PDF. Ses frais sont répartis entre les réservations payées par le TPE virtuel ce mois-là.</p>
       <p class="muted small">Il suffit de couvrir les derniers mois et les réservations à venir : les réservations déjà connues sont mises à jour, les nouvelles s'ajoutent, et vos corrections sont gardées.</p>
@@ -595,7 +596,7 @@ async function lireFichiers(files) {
 }
 function analyser() {
   const I = st.imp; P = params(ctx.store);
-  const resas = [], otaMaps = [], pays = [], txs = [], banques = [], charges = []; let unknown = new Set();
+  const resas = [], otaMaps = [], pays = [], txs = [], banques = [], charges = [], clients = []; let unknown = new Set();
   const existing = new Map(sejours().map(s => { const { owner, ...d } = s; return [s.id, d]; }));
   const cl = I.files.find(f => f.classeur);
   const an = I.files.find(f => f.ancien);
@@ -609,13 +610,14 @@ function analyser() {
     if (f.banque) { banques.push(f.banque); continue; }
     if (f.det.kind === "resa") { const r = parseResa(f.rows, f.det, P); resas.push(...r.items); r.unknownEtabs.forEach(u => unknown.add(u)); f.info = `${r.items.length} réservation(s) · ${[...new Set(r.items.map(x => x.ent ? entNom(x.ent) : "logement inconnu"))].join(", ")}`; }
     else if (f.det.kind === "ota") { const o = parseOta(f.rows, f.det); otaMaps.push(o.map); f.info = `${o.lignes} ligne(s) de commission`; }
+    else if (f.det.kind === "clients") { const x = parseClients(f.rows, f.det); clients.push(x); f.info = `${x.lignes} client(s)${x.du && x.au ? "" : ", période introuvable dans le titre : non utilisé"}`; }
     else if (f.det.kind === "charges") { const x = parseCharges(f.rows, f.det); charges.push(x); f.info = `${x.lignes} supplément(s) ou remise(s), ${x.map.size} réservation(s)`; }
     else if (f.det.kind === "sumup") { const x = parseSumup(f.rows, f.det); txs.push(...x); f.info = `${x.length} paiement(s), ${eur(r2(sum(x.map(y => y.frais))))} de frais`; }
     else { const p = parsePaie(f.rows, f.det, P); pays.push(...p); p.filter(x => !x.ent).forEach(x => unknown.add(x.etab)); f.info = `${p.length} paiement(s) par carte ou en caisse`; }
   }
   const oldPays = ctx.store.list(COL_PAY);
   I.unknown = [...unknown].filter(Boolean);
-  I.plan = planImport({ existing, resas, otaMaps, charges, pays, oldPays, txs, banques, P });
+  I.plan = planImport({ existing, resas, otaMaps, charges, clients, pays, oldPays, txs, banques, P });
   drawImpRes();
 }
 function drawImpRes() {
@@ -635,6 +637,9 @@ function drawImpRes() {
       ${S.sumupEcarts.length ? `<div class="note"><b>Frais saisis à la main différents de SumUp</b> (non modifiés, à corriger dans la fiche si besoin) :${S.sumupEcarts.map(e => `<br>${esc(e.client)} N° ${esc(e.id)} : ${eur(e.saisi)} saisis, ${eur(e.exact)} chez SumUp`).join("")}</div>` : ""}
       ${S.otaSansResa ? `<p class="note">${S.otaSansResa} commission(s) OTA sans réservation correspondante : importez aussi l'export des réservations du même logement.</p>` : ""}
       ${S.chargesResas ? `<p class="muted small">Suppléments et remises trouvés pour ${S.chargesResas} réservation(s) : leurs libellés iront sur les factures.</p>` : ""}
+      ${S.clientsResas ? `<p class="muted small">Pays et adresses lus dans eviivo pour ${S.clientsResas} séjour(s). Vos saisies ne changent pas.</p>` : ""}
+      ${S.clientsDoubles.length ? `<p class="note">Même nom pour plusieurs clients, à remplir à la main : ${S.clientsDoubles.map(esc).join(", ")}.</p>` : ""}
+      ${S.clientsSans.length ? `<p class="muted small">Clients sans séjour confirmé à ce nom sur la période : ${S.clientsSans.map(esc).join(", ")}.</p>` : ""}
       ${S.chargesSansResa ? `<p class="note">Suppléments de ${S.chargesSansResa} réservation(s) inconnue(s) de l'appli : importez aussi l'export des réservations.</p>` : ""}
       ${S.ignorees ? `<p class="muted small">${S.ignorees} réservation(s) arrivées avant le ${dateShort(P.debutEviivo)} ignorées (déjà dans l'historique).</p>` : ""}
       <div class="actions" style="margin-top:12px"><button class="btn" data-act="impSave" ${S.nouvelles + S.modifiees + S.paiementsNouveaux + I.plan.paiements.length === 0 || I.unknown?.length ? "disabled" : ""}>Enregistrer l'import</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}`;

@@ -69,12 +69,24 @@ export function separerPays(v) {
 }
 
 /* fiche = fiche client du gîte (réponses au formulaire, corrections du contrat) */
+/* Pays tel qu'écrit par eviivo (en anglais) : nom français */
+let ISO = null;
+export function paysFr(v) {
+  const t = txt(v); if (!t) return "";
+  const p = separerPays(t); if (p.pays && !p.adresse) return p.pays;
+  if (!ISO) {
+    ISO = new Map(); const en = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }), fr = new Intl.DisplayNames(["fr"], { type: "region" });
+    for (let a = 65; a < 91; a++) for (let b = 65; b < 91; b++) { const k = String.fromCharCode(a, b), n = en.of(k); if (n && !ISO.has(sansAcc(n))) ISO.set(sansAcc(n), fr.of(k)); }
+  }
+  return ISO.get(sansAcc(t)) || t;
+}
+/* s.cli : pays, adresse et civilité lus dans le rapport clients d'eviivo ; la saisie et la fiche du client passent avant */
 export function clientDe(s, fiche) {
-  const f = s.fa || {}, rep = fiche?.reponses || {}, ov = fiche?.contrat || {};
+  const f = s.fa || {}, cli = s.cli || {}, rep = fiche?.reponses || {}, ov = fiche?.contrat || {};
   const d = s.nomF ? { prenom: s.prenomF || "", nom: s.nomF } : decouperNom(ov.nom || rep.nom || s.client, s.client);
   const prenom = capit(txt(f.prenom || d.prenom)), nom = maj(txt(f.nom || d.nom));
-  const c = f.civ ?? (rep.civ || civiliteDuPrenom(`${prenom} X`));
-  const { adresse, pays: pa } = separerPays(f.adresse || ov.adresse || rep.adresse), pays = txt(f.pays) || pa;
+  const c = f.civ ?? (rep.civ || cli.civ || civiliteDuPrenom(`${prenom} X`));
+  const { adresse, pays: pa } = separerPays(f.adresse || ov.adresse || rep.adresse || cli.adresse), pays = txt(f.pays) || pa || cli.pays || "";
   return { prenom, nom, civ: c === "f" ? "Mme" : c === "m" ? "M." : "", societe: txt(f.societe ?? s.societe), adresse, pays, paysPropose: pays ? "" : s.paysTel || "" };
 }
 

@@ -5,7 +5,7 @@
   « Guest and Owner Charges » (suppléments et remises par réservation, pour les factures).
 */
 import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe, indexPaiements, pointageAuto, parLecteur, fraisDe, r2 } from "./calc.js";
-import { paysDuTel } from "../facture/calc.js";
+import { paysDuTel, paysFr } from "../facture/calc.js";
 
 /* Titres reconnus pour chaque colonne (export en français ou en anglais, variantes d'eviivo) */
 const H = {
@@ -31,6 +31,7 @@ const KINDS = {
   ota: { need: [["ota reference"], ["valeur nette", "net value"]], label: "Commissions OTA" },
   paie: { need: [["date de paiement", "payment date"], ["reference paiement", "payment reference"]], label: "Paiements" },
   charges: { need: [["date de la transaction", "transaction date"], ["entry date"], ["reservation", "booking"], ["nom", "name"]], label: "Suppléments et remises" },
+  clients: { need: [H.nom, ["code postal", "postcode", "postal code", "zip code"], ["pays", "country"], ["communications autorisees", "communications allowed", "marketing allowed"]], label: "Clients (pays et adresses)" },
   sumup: { need: [["horodatage"], ["montant des frais"]], label: "Transactions SumUp" }
 };
 export const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
@@ -133,6 +134,26 @@ export function parseCharges(rows, det) {
     if (!du || date < du) du = date; if (date > au) au = date;
   }
   return { map, lignes, du, au };
+}
+/* Rapport « Guests » : ni N° ni établissement, donc rapproché par nom et prénom, parmi les séjours de la période écrite en titre.
+   L'e-mail sert seulement à reconnaître une même personne ; ni lui ni le téléphone ne sont gardés. */
+export const cleNom = v => strip(v).split(/[^\p{L}\d]+/u).filter(Boolean).sort().join(" ");
+export function parseClients(rows, det) {
+  const c = det.cells, I = { civ: col(c, "salutation", "title"), prenom: col(c, ...H.prenom), nom: col(c, ...H.nom), mail: col(c, "e-mail", "email"), ville: col(c, "ville", "city", "town"), cp: col(c, "code postal", "postcode", "postal code", "zip code"), pays: col(c, "pays", "country") };
+  const rues = c.map((x, i) => /^(adresse|address)( \d)?$/.test(x) ? i : -1).filter(i => i >= 0);
+  const per = rows.slice(0, det.header).flat().map(x => String(x ?? "").match(/\d{1,2}-[^\s-]+-\d{4}/g)).find(x => x?.length >= 2) || [];
+  const map = new Map(), doubles = new Set(); let lignes = 0;
+  for (const r of rows.slice(det.header + 1)) {
+    const v = i => i < 0 ? "" : String(r[i] ?? "").replace(/,?\s*\bN\/A\b/gi, "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const nom = [v(I.prenom), v(I.nom)].filter(Boolean).join(" "), k = cleNom(nom); if (!v(I.nom) || !k.includes(" ")) continue;
+    lignes++;
+    const ville = [v(I.cp), v(I.ville)].filter(Boolean).join(" "), rue = rues.map(v).filter(Boolean), civ = strip(v(I.civ)).replace(/\./g, "");
+    const x = { nom, mail: strip(v(I.mail)), cli: { pays: paysFr(v(I.pays)), adresse: rue.length && ville ? [...rue, ville].join("\n") : "", civ: /^(mrs|ms|miss|mme|mlle|madame)$/.test(civ) ? "f" : /^(mr|m|monsieur)$/.test(civ) ? "m" : "" } };
+    const a = map.get(k); if (!a) { map.set(k, x); continue; }
+    if (a.mail && a.mail === x.mail) for (const q in x.cli) a.cli[q] ||= x.cli[q];
+    else if (JSON.stringify(a.cli) !== JSON.stringify(x.cli)) doubles.add(k); // homonymes : à remplir à la main
+  }
+  return { map, doubles, lignes, du: parseDate(per[0]) || "", au: parseDate(per[1]) || "" };
 }
 /* Export « Transactions » de SumUp : paiements réussis, avec leurs frais. L'heure y est en temps universel. */
 const enParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
@@ -252,9 +273,9 @@ export function parseCSV(text) {
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
    existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : paiements déjà enregistrés */
 const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
-export function planImport({ existing, resas = [], otaMaps = [], charges = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
+export function planImport({ existing, resas = [], otaMaps = [], charges = [], clients = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
   const debut = P.debutEviivo || "0000";
-  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, chargesResas: 0, chargesSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
+  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, chargesResas: 0, chargesSansResa: 0, clientsResas: 0, clientsSans: [], clientsDoubles: [], paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
   const touched = new Set(), unchanged = new Set();
   for (const r of resas) {
     if (!r.arr || r.arr < debut) { stats.ignorees++; continue; }
@@ -300,6 +321,22 @@ export function planImport({ existing, resas = [], otaMaps = [], charges = [], p
     work.set(id, { ...structuredClone(s), charges: neuf });
     if (!touched.has(id)) { touched.add(id); stats.modifiees++; if (unchanged.has(id)) stats.inchangees--; }
   });
+  /* pays et adresses du rapport clients : jamais sur un homonyme, et la saisie (fa) reste à part */
+  for (const f of clients) {
+    const vus = new Set(), all = new Map(existing); work.forEach((s, k) => all.set(k, s));
+    if (f.du && f.au) for (const [id, s] of all) {
+      if (s.fx || s.ical || s.statut !== "Confirmée" || !s.arr || s.arr > f.au || (s.dep || s.arr) < f.du) continue;
+      const k = cleNom(s.client), x = f.map.get(k); if (!x) continue;
+      vus.add(k); if (f.doubles.has(k)) continue;
+      stats.clientsResas++;
+      const cli = { ...(s.cli || {}) }; let neuf = false;
+      for (const q in x.cli) if (x.cli[q] && cli[q] !== x.cli[q]) { cli[q] = x.cli[q]; neuf = true; }
+      if (!neuf) continue;
+      work.set(id, { ...structuredClone(s), cli });
+      if (!touched.has(id)) { touched.add(id); stats.modifiees++; if (unchanged.has(id)) stats.inchangees--; }
+    }
+    f.map.forEach((x, k) => { if (f.doubles.has(k)) stats.clientsDoubles.push(x.nom); else if (!vus.has(k)) stats.clientsSans.push(x.nom); });
+  }
   const newPays = [], connus = new Set(oldPays.map(p => p.id));
   for (const p of pays) {
     if (connus.has(p.id)) { stats.paiementsConnus++; continue; }
