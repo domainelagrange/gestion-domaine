@@ -152,16 +152,32 @@ async function choisirDossier() {
   if (!window.showDirectoryPicker) return null;
   return window.showDirectoryPicker({ id: "factures", mode: "readwrite", startIn: "documents" });
 }
-async function ecrireTout(docs, dossier) {
-  if (!dossier) { (await facturesPDF(docs)).save(`${docs[0].essai ? "ESSAI " : ""}Factures ${moisLib(mois)}.pdf`); return `${docs.length} facture(s) dans un seul PDF, dossier Téléchargements`; }
-  const pris = new Set(); // noms déjà dans le dossier : on n'écrase jamais une facture existante
-  const ess = !!docs[0].essai;
-  for await (const n of dossier.keys()) if (n.startsWith("ESSAI ") === ess) pris.add(n.replace(/^ESSAI /, "").replace(/\.pdf$/i, "").normalize("NFC"));
+/* Un sous-dossier par logement : « Gîte La Grange », « Chambres d'hôtes »…
+   Day Spa (choix d'Amaury) : Détente et Privilège avec La Grange, Express et Relaxation avec les chambres */
+function parDossier(ctx, P, docs) {
+  const G = new Map();
   for (const d of docs) {
-    const w = await (await dossier.getFileHandle((d.essai ? "ESSAI " : "") + nomFichier(d, pris), { create: true })).createWritable();
-    await w.write((await facturesPDF([d])).output("blob")); await w.close();
+    const ent = d.spa ? (d.lignes[0].chambre.startsWith("La Grange") ? "grange" : "inspiration") : ctx.store.get(COL_SEJ, d.resa)?.ent, e = P.ents.find(x => x.id === ent);
+    const n = !e ? "Autres" : e.gite ? `Gîte ${e.nom}` : e.id === "inspiration" ? "Chambres d'hôtes" : e.nom, k = n.replace(/[\\/:*?"<>|]+/g, "").trim();
+    if (!G.has(k)) G.set(k, []); G.get(k).push(d);
   }
-  return `${docs.length} PDF enregistré(s) dans « ${dossier.name} »`;
+  return G;
+}
+async function ecrireTout(ctx, P, docs, dossier) {
+  const G = parDossier(ctx, P, docs), ess = !!docs[0].essai, detail = [...G].map(([k, L]) => `${k} ${L.length}`).join(", ");
+  if (!dossier) {
+    for (const [k, L] of G) (await facturesPDF(L)).save(`${ess ? "ESSAI " : ""}Factures ${k} ${moisLib(mois)}.pdf`);
+    return `${docs.length} facture(s), un PDF par logement (${detail}), dossier Téléchargements`;
+  }
+  for (const [k, L] of G) {
+    const sous = await dossier.getDirectoryHandle(k, { create: true }), pris = new Set(); // noms déjà dans le dossier : on n'écrase jamais une facture existante
+    for await (const n of sous.keys()) if (n.startsWith("ESSAI ") === ess) pris.add(n.replace(/^ESSAI /, "").replace(/\.pdf$/i, "").normalize("NFC"));
+    for (const d of L) {
+      const w = await (await sous.getFileHandle((ess ? "ESSAI " : "") + nomFichier(d, pris), { create: true })).createWritable();
+      await w.write((await facturesPDF([d])).output("blob")); await w.close();
+    }
+  }
+  return `${docs.length} PDF enregistré(s) dans « ${dossier.name} » : ${detail}`;
 }
 /* Numérote à partir de l'état réel de la base ; si un autre poste vient de prendre un numéro, on recommence */
 async function enregistrer(ctx, construire) {
@@ -192,8 +208,8 @@ export async function clicFacture(ctx, P, a, b) {
         (await facturesPDF([d])).save(`ESSAI ${nomFichier(d)}`); break;
       }
       case "fa-pdf": { const f = st.get(COL_FA, b.dataset.id); (await facturesPDF([f.doc])).save(nomFichier(f.doc)); break; }
-      case "fa-relire": { const docs = duMois(ctx, P).filter(r => r.f).map(r => r.f.doc), dos = await choisirDossier(); occupe = true; toast(await ecrireTout(docs, dos)); break; }
-      case "fa-essai": { const docs = essayables(duMois(ctx, P)).map(essai), dos = await choisirDossier(); occupe = true; toast(await ecrireTout(docs, dos)); break; }
+      case "fa-relire": { const docs = duMois(ctx, P).filter(r => r.f).map(r => r.f.doc), dos = await choisirDossier(); occupe = true; toast(await ecrireTout(ctx, P, docs, dos)); break; }
+      case "fa-essai": { const docs = essayables(duMois(ctx, P)).map(essai), dos = await choisirDossier(); occupe = true; toast(await ecrireTout(ctx, P, docs, dos)); break; }
       case "fa-corriger": {
         await st.refresh(COL_FA);
         const f = st.get(COL_FA, b.dataset.id), r = analyseId(ctx, P, f.sej);
@@ -229,7 +245,7 @@ export async function clicFacture(ctx, P, a, b) {
         const dos = await choisirDossier(); occupe = true; redessine();
         const docs = await enregistrer(ctx, F => L.filter(r => !factureDe(F, r.s.id)).map(r => ({ sej: r.s.id, doc: r.p.doc, an: serieDe(r.p.doc) })));
         if (!docs.length) { toast("Ces clients viennent d'être facturés sur un autre poste."); break; }
-        try { toast(await ecrireTout(docs, dos)); }
+        try { toast(await ecrireTout(ctx, P, docs, dos)); }
         catch (e) { console.error(e); toast("Factures enregistrées, mais les PDF n'ont pas pu être écrits : utilisez « Reprendre les PDF du mois »."); }
         break;
       }
