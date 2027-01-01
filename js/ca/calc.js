@@ -12,7 +12,7 @@
 
 export const DEF_PARAMS = {
   tva: 0.10, tvaSpa: 0.20,
-  fraisTpe: 0.0149,  // frais SumUp sur les paiements « par lecteur de carte »
+  fraisTpe: 0.0149, fraisLien: 0.025,  // frais SumUp : lecteur de carte, et paiements en ligne (lien, boutique)
   debutEviivo: "2025-01-01",
   taxe: {
     2025: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 },
@@ -312,7 +312,14 @@ export function remplissage(sejours, P, year) {
   Bons « prestation » : comptés au mois de la vente (HT, taux du Day Spa) ; la part d'un Day Spa réglée avec n'est pas recomptée.
   Cartes « montant » : comptées quand elles servent. Day Spa : la part réglée par la carte reste dans le CA du spa.
   Séjour : déjà dans le montant eviivo. Reste jamais utilisé : compté au mois de l'expiration.
-  Un bon offert ne rapporte rien : la part d'un Day Spa réglée avec n'est jamais comptée. */
+  Un bon offert ne rapporte rien : la part d'un Day Spa réglée avec n'est jamais comptée.
+  Frais SumUp déduits d'après le mode de paiement : ceux d'un Day Spa dans son mois, ceux d'un bon au mois de sa vente.
+  Avant décembre 2026 le détail des paiements n'existe pas : rien n'est déduit, les anciens chiffres ne bougent pas. */
+const DEBUT_FRAIS_BONS = "2026-12-01";
+export const fraisMode = (mode, montant, P) => {
+  const t = mode === "CB" ? P.fraisTpe : mode === "SumUp (lien)" || mode === "Boutique en ligne" ? P.fraisLien : 0, x = Number(montant) || 0;
+  return x > 0 ? r2(x * (t || 0)) : 0;
+};
 const vendu = b => b.paiement !== "Offert" && b.statut !== "annule";
 export function spaParMois(dayspa, P, year, bons = []) {
   const rows = Array(12).fill(0), Y = String(year);
@@ -320,6 +327,7 @@ export function spaParMois(dayspa, P, year, bons = []) {
   for (const r of dayspa) {
     if (!(r.date || "").startsWith(Y)) continue;
     const pays = r.paiements || [];
+    if (r.statut !== "annule" || r.acompteGarde !== false) rows[+r.date.slice(5, 7) - 1] -= pays.reduce((a, p) => a + (p.bonCode ? 0 : fraisMode(p.mode, p.montant, P)), 0);
     // annulée : seul l'acompte gardé (hors bons) compte
     if (r.statut === "annule") {
       if (r.acompteGarde !== false) rows[+r.date.slice(5, 7) - 1] += pays.reduce((a, p) => a + (p.bonCode ? 0 : Number(p.montant) || 0), 0) / (1 + P.tvaSpa);
@@ -336,6 +344,7 @@ export function bonsParMois(bons, year, P = DEF_PARAMS, today = new Date().toISO
   const rows = Array(12).fill(0), Y = String(year);
   for (const b of bons) {
     if (!vendu(b)) continue;
+    if ((b.achatLe || "") >= DEBUT_FRAIS_BONS && b.achatLe.startsWith(Y)) rows[+b.achatLe.slice(5, 7) - 1] -= fraisMode(b.paiement, b.prix ?? b.montant, P);
     if (b.type === "montant") {
       const exp = b.validJusquau || ""; if (!exp.startsWith(Y) || exp >= today || b.statut === "utilise") continue;
       const val = Number(b.montant) || 0, reste = val - (b.utilisations || []).reduce((s, u) => s + (Number(u.montant) || 0), 0);

@@ -94,14 +94,14 @@ function drawTdb() {
     <div class="kpi"><span class="l">Moyenne mensuelle</span><span class="v num">${ecoules ? eur0(aDate / ecoules) : "—"}</span><span class="s">${ecoules ? `sur ${ecoules} mois écoulé${ecoules > 1 ? "s" : ""}` : "année à venir"}</span></div>
     <div class="kpi"><span class="l">Pénalités d'annulation</span><span class="v num">${eur0(T.mois[12].total)}</span><span class="s">comptées à part, sur l'année</span></div></div>
     ${srcNote.length ? `<p class="note info">${esc(srcNote.join(", "))} : chiffres mensuels repris des anciens tableaux pour ${y}.</p>` : ""}
-    <div class="tablewrap card" style="padding:0;margin-top:14px"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}<th class="r">Day Spa HT</th>${hasBons ? `<th class="r">Bons cadeaux</th>` : ""}<th class="r">Total</th><th class="r">${y - 1}</th><th class="r">Écart</th><th class="r">Objectif</th><th class="r">Reste à faire</th></tr></thead><tbody>`;
+    <div class="tablewrap card" style="padding:0;margin-top:14px"><table class="t"><thead><tr><th>Mois</th>${ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}<th class="r">Day Spa net</th>${hasBons ? `<th class="r">Bons cadeaux</th>` : ""}<th class="r">Total</th><th class="r">${y - 1}</th><th class="r">Écart</th><th class="r">Objectif</th><th class="r">Reste à faire</th></tr></thead><tbody>`;
   const ligne = (lbl, m, n1, obj, cls = "") => `<tr class="${cls}"><td>${lbl}</td>${ents.map(e => `<td class="r num">${eur(m.ents[e.id] || 0)}</td>`).join("")}<td class="r num">${eur(m.spa)}</td>${hasBons ? `<td class="r num">${eur(m.bons)}</td>` : ""}<td class="r num"><b>${eur(m.total)}</b></td><td class="r num muted">${eur(n1)}</td><td class="r num" style="color:${m.total - n1 >= 0 ? "var(--ok)" : "var(--danger)"}">${m.total - n1 >= 0 ? "+" : ""}${eur(m.total - n1)}</td><td class="r num">${obj ? eur0(obj) : "—"}</td><td class="r num">${obj ? (m.total >= obj ? `<span style="color:var(--ok);font-weight:600">+${eur0(m.total - obj)}</span>` : eur0(obj - m.total)) : "—"}</td></tr>`;
   T.mois.slice(0, 12).forEach((m, i) => h += ligne(MOIS[i], m, N1.mois[i].total, Number(O.obj?.[i]) || 0));
   h += ligne("Pénalités d'annulation", T.mois[12], N1.mois[12].total, 0, "muted");
   const totRow = { ents: Object.fromEntries(ents.map(e => [e.id, sum(T.mois.map(m => m.ents[e.id]))])), spa: sum(T.mois.map(m => m.spa)), bons: sum(T.mois.map(m => m.bons)), total: tot };
   const objT = sum(O.obj || []);
   h += `</tbody><tfoot>${ligne("Total", totRow, totN1, objT).replace(/<tr class="">/, "<tr>")}</tfoot></table></div>
-    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20). Bons prestation : au mois de la vente, hors TVA (÷ 1,20), et pas recomptés au Day Spa. Cartes cadeaux montant : comptées quand elles servent (dans le Day Spa ou le séjour), et le reste jamais utilisé au mois de l'expiration.</p>`;
+    <p class="muted small">Net = montant facturé − commissions des plateformes − frais de carte − taxe de séjour − TVA. Un séjour compte dans le mois de sa dernière nuit. Day Spa : hors TVA (÷ 1,20). Bons prestation : au mois de la vente, hors TVA (÷ 1,20), et pas recomptés au Day Spa. Cartes cadeaux montant : comptées quand elles servent (dans le Day Spa ou le séjour), et le reste jamais utilisé au mois de l'expiration. Depuis décembre 2026, les frais SumUp des Day Spa et des bons sont déduits, ceux d'un bon au mois de sa vente.</p>`;
   /* détail par logement */
   const de = P.ents.find(e => e.id === st.detEnt) || P.ents[0], D = T.detail[de.id], D1 = N1.detail[de.id];
   h += `<section class="sec" style="margin-top:22px"><div class="sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Détail par logement</h2>
@@ -671,7 +671,7 @@ function drawReglages() {
       <div class="tablewrap"><table class="t"><thead><tr><th>Année</th>${P.ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}</tr></thead><tbody>
       ${years.map(yy => { const t = lastTx(yy); return `<tr><td>${yy}</td>${P.ents.map(e => `<td class="r">${inp(`data-tx="${yy}|${e.id}"`, P.taxe[yy]?.[e.id] ?? t[e.id])}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>
       <p class="muted small">Une année sans taux reprend celui de l'année d'avant.</p>
-      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa et bons cadeaux (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label><label class="f">Frais SumUp, lecteur de carte (%)${inp('id="rgTpe"', r2(P.fraisTpe * 100))}</label></div>
+      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa et bons cadeaux (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label><label class="f">Frais SumUp, lecteur de carte (%)${inp('id="rgTpe"', r2(P.fraisTpe * 100))}</label><label class="f">Frais SumUp, lien et boutique (%)${inp('id="rgLien"', r2(P.fraisLien * 100))}</label></div>
       <h3 style="margin:8px 0 0">Ouverture des logements</h3>
       <div class="grid2">${P.ents.flatMap(e => e.chambres ? e.chambres.map(c => [`${e.id}|${c.id}`, `Chambre ${c.nom}`, c.ouverture]) : [[e.id, e.nom, e.ouverture]]).map(([k, l, d]) => `<label class="f">${esc(l)}<input type="date" data-ouv="${k}" value="${d || ""}"></label>`).join("")}</div>
       <p class="muted small">Sert au taux de remplissage (une chambre compte à partir de son ouverture).</p>
@@ -690,8 +690,8 @@ async function saveParams() {
   root.querySelectorAll("[data-tx]").forEach(i => { const [yy, e] = i.dataset.tx.split("|"), x = parseNum(i.value); taxe[yy] ??= {}; taxe[yy][e] = x; });
   const ents = structuredClone(P.ents);
   root.querySelectorAll("[data-ouv]").forEach(i => { const [e, c] = i.dataset.ouv.split("|"), E = ents.find(x => x.id === e); if (c) E.chambres.find(x => x.id === c).ouverture = i.value; else E.ouverture = i.value; });
-  const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value), tpe = parseNum($("#rgTpe").value);
-  try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100, fraisTpe: tpe == null ? 0.0149 : tpe / 100 }); toast("Réglages enregistrés"); }
+  const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value), tpe = parseNum($("#rgTpe").value), lien = parseNum($("#rgLien").value);
+  try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100, fraisTpe: tpe == null ? 0.0149 : tpe / 100, fraisLien: lien == null ? 0.025 : lien / 100 }); toast("Réglages enregistrés"); }
   catch (e) { toast("Erreur : " + e.message); }
 }
 /* Reprise des objectifs de l'année d'avant, avec un pourcentage en plus ou en moins */
