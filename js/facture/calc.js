@@ -5,7 +5,7 @@
   Sur la réservation (collection « sejours »), champ fa = informations de facturation saisies dans la fiche :
     { nom, prenom, civ, societe, pays, adresse, extra (libellé du supplément), extraTva, eviivo (N° de la facture déjà faite dans eviivo) }
   Sur le Day Spa (collection « dayspa »), même champ fa : { nom, prenom, civ, societe, adresse, eviivo }
-  Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej (id du séjour ou du Day Spa), date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
+  Collection « factures », id « fa-<année>-<n° à 6 chiffres> » : { an, n, numero (DLG-2027-00001, la suite repart à 1 chaque année), type: "facture" | "avoir", sej (id du séjour ou du Day Spa), date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
   Une facture est figée au premier envoi (envoyeeLe ; envoi = "client" ou "cloture" du mois pour la comptabilité). Avant, on peut la rééditer sous le même numéro.
 */
 import { calc, r2 } from "../ca/calc.js";
@@ -13,7 +13,7 @@ import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
 
 export const COL_FA = "factures";
 export const DEF_FACT = {
-  prefixe: "DLG-",
+  prefixe: "DLG-", debut: "2027-01", // premier mois facturé par l'appli : avant, les factures sont celles d'eviivo
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
@@ -193,14 +193,14 @@ export const facturables = (sejours, mois) => sejours.filter(s => !s.fx && !s.ic
   .sort((a, b) => a.dep.localeCompare(b.dep) || a.arr.localeCompare(b.arr) || a.id.localeCompare(b.id));
 /* Facture en vigueur d'un séjour : la dernière pièce, si ce n'est pas un avoir */
 export function factureDe(factures, sejId) {
-  const L = factures.filter(f => f.sej === sejId).sort((a, b) => b.n - a.n);
+  const L = factures.filter(f => f.sej === sejId).sort((a, b) => b.id.localeCompare(a.id));
   return L[0]?.type === "facture" ? L[0] : null;
 }
 const CLE = n => String(n).padStart(6, "0");
-/* pieces = [{ sej, type, doc }] → fiches numérotées à la suite, sans trou */
+/* pieces = [{ sej, type, doc }] → fiches numérotées à la suite, sans trou, dans l'année de la date de facture */
 export function numeroter(factures, pieces, date, prefixe = DEF_FACT.prefixe) {
-  let n = factures.reduce((m, f) => Math.max(m, f.n || 0), 0);
-  return pieces.map(p => { n++; const numero = prefixe + String(n).padStart(5, "0"); return { id: "fa-" + CLE(n), data: { n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
+  const an = date.slice(0, 4); let n = factures.reduce((m, f) => f.an === an ? Math.max(m, f.n || 0) : m, 0);
+  return pieces.map(p => { n++; const numero = `${prefixe}${an}-` + String(n).padStart(5, "0"); return { id: `fa-${an}-${CLE(n)}`, data: { an, n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
 }
 /* Même contenu ? (la base range les clés dans un autre ordre) */
 const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;

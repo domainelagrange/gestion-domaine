@@ -15,6 +15,7 @@ const decale = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(
 let mois = decale(todayS().slice(0, 7), -1), occupe = false;
 
 const cfg = store => store.get(COL_PAR, "ca:factures") || {};
+const debut = store => cfg(store).debut || DEF_FACT.debut;
 const sans = o => { const d = { ...o }; delete d.id; delete d.owner; return d; };
 const factures = store => store.list(COL_FA);
 function analyse(ctx, P, L) {
@@ -49,12 +50,13 @@ export function drawFactures(ctx, P, el) {
   el.innerHTML = `
     <div class="toolbar" style="margin-bottom:12px">
       <div class="mnav"><button class="iconbtn" data-act="fa-mois" data-d="-1" aria-label="Mois précédent">‹</button><span class="lbl">${moisLib(mois)}</span><button class="iconbtn" data-act="fa-mois" data-d="1" aria-label="Mois suivant">›</button></div>
-      <button class="btn" data-act="fa-editer" ${n("prete") && !occupe ? "" : "disabled"}>Éditer les factures prêtes (${n("prete")})</button>
+      <button class="btn" data-act="fa-editer" ${n("prete") && !occupe && mois >= debut(ctx.store) ? "" : "disabled"}>Éditer les factures prêtes (${n("prete")})</button>
       ${prop.length ? `<button class="btn line sm" data-act="fa-pays">Confirmer les pays proposés (${prop.length})</button>` : ""}
       ${essayables(R).length ? `<button class="btn ghost sm" data-act="fa-essai" title="PDF marqués ESSAI, sans numéro : rien n'est enregistré">Essai du mois (${essayables(R).length})</button>` : ""}
       ${nonEnvoyees(R).length ? `<button class="btn line sm" data-act="fa-envoyees" title="À faire quand les factures partent à la comptabilité : elles sont alors figées">Clôturer le mois (${nonEnvoyees(R).length})</button>` : ""}
       ${n("faite") ? `<button class="btn ghost sm" data-act="fa-relire">Reprendre les PDF du mois (${n("faite")})</button>` : ""}
     </div>
+    ${mois < debut(ctx.store) ? `<p class="note info">L'appli facture à partir de ${moisLib(debut(ctx.store))} : ${moisLib(mois)} se facture encore dans eviivo. L'essai du mois reste possible pour comparer.</p>` : ""}
     ${n("manque") ? `<p class="note">${n("manque")} ligne${n("manque") > 1 ? "s" : ""} à compléter avant facturation. Cliquez sur une ligne pour remplir la fiche.</p>` : ""}
     ${R.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Date</th><th>Client</th><th>Logement ou Day Spa</th><th>Pays</th><th class="r">Total TTC</th><th>État</th><th></th></tr></thead><tbody>
       ${R.map(r => { const k = r.p.client; return `<tr class="click" data-act="${r.spa ? "fa-spa" : "open"}" data-id="${esc(r.s.id)}"><td>${dateShort(r.p.doc.dep)}</td><td class="wrap"><b>${esc(k.nom)}</b> ${esc(k.prenom)}</td><td class="wrap">${esc(logement(r))}</td>
@@ -65,14 +67,15 @@ export function drawFactures(ctx, P, el) {
     ${av.length ? `<p class="small">Avoirs : ${av.map(f => `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(f.id)}">${esc(f.numero)} (annule ${esc(f.doc.annule)})</button>`).join(" ")}</p>` : ""}
     <p class="muted small">Séjours confirmés dont le départ tombe dans le mois. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Day Spa : nom et prénom, TVA à ${Math.round(P.tvaSpa * 1000) / 10} %. Un bon cadeau vendu est un moyen de paiement : la facture du Day Spa porte le prix entier et sa TVA${c.bonPresta === "vente" ? ", sauf les bons prestation, déduits car leur TVA est comptée à la vente" : ""}. La part payée par un bon offert est déduite. Le nom passe tout seul en majuscules. Tant que le mois n'est pas clôturé, corrigez la fiche puis « Rééditer » : la facture garde son numéro. Après la clôture (envoi à la comptabilité), ou si elle est déjà partie chez le client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
     <details class="card" style="margin-top:14px"><summary><b>Réglages des factures</b></summary>
-      <div class="form" style="margin-top:12px"><label class="f">Début des numéros<input type="text" data-fad="prefixe" maxlength="12" value="${esc(c.prefixe ?? DEF_FACT.prefixe)}"></label>
+      <div class="form" style="margin-top:12px"><label class="f">Début des numéros (suivi de l'année et du numéro : ${esc(c.prefixe ?? DEF_FACT.prefixe)}${todayS().slice(0, 4)}-00001)<input type="text" data-fad="prefixe" maxlength="12" value="${esc(c.prefixe ?? DEF_FACT.prefixe)}"></label>
+      <label class="f">Premier mois facturé par l'appli<input type="month" data-fad="debut" value="${esc(debut(ctx.store))}"></label>
       <label class="f">TVA des bons cadeaux « prestation » (à confirmer avec le comptable)<select data-fad="bonPresta"><option value="">Le jour du Day Spa : le bon est un moyen de paiement</option><option value="vente" ${c.bonPresta === "vente" ? "selected" : ""}>À la vente du bon : il est déduit de la facture du Day Spa</option></select></label>
       ${Object.keys(DEF_FACT.desc).map(k => `<label class="f">Description : ${esc(P.ents.find(e => e.id === k)?.nom || P.ents.flatMap(e => e.chambres || []).find(x => x.id === k)?.nom || { express: "Day Spa Express", relaxation: "Day Spa Relaxation", detente: "Day Spa Détente", privilege: "Day Spa Privilège" }[k] || "L'Inspiration en gîte entier")}<input type="text" data-fad="${k}" maxlength="120" value="${esc(desc[k])}"></label>`).join("")}</div></details>`;
 }
 
 export async function changeFacture(ctx, t) {
   const c = sans(cfg(ctx.store)), v = t.value.trim(), k = t.dataset.fad;
-  if (k === "prefixe" || k === "bonPresta") c[k] = v; else { c.desc = { ...(c.desc || {}) }; if (v) c.desc[k] = v; else delete c.desc[k]; }
+  if (k === "prefixe" || k === "bonPresta" || k === "debut") c[k] = v; else { c.desc = { ...(c.desc || {}) }; if (v) c.desc[k] = v; else delete c.desc[k]; }
   try { await ctx.store.put(COL_PAR, "ca:factures", c); toast("Réglage enregistré"); } catch (e) { toast("Erreur : " + e.message); }
 }
 
@@ -207,7 +210,7 @@ export async function clicFacture(ctx, P, a, b) {
         (await facturesPDF([d])).save(nomFichier(d)); toast(`Avoir ${d.numero} créé`); break;
       }
       case "fa-editer": {
-        const L = duMois(ctx, P).filter(r => r.etat === "prete"); if (!L.length) break;
+        const L = duMois(ctx, P).filter(r => r.etat === "prete"); if (!L.length || mois < debut(st)) break;
         const reste = L.filter(r => r.p.alertes.length);
         if (!confirm(`Éditer ${L.length} facture(s) pour ${moisLib(mois)} ?\n\nElles reçoivent un numéro définitif et la date d'aujourd'hui.${reste.length ? `\n\nÀ vérifier avant :\n${reste.map(r => `${r.p.client.nom} : ${r.p.alertes.join(", ")}`).join("\n")}` : ""}`)) break;
         const dos = await choisirDossier(); occupe = true; redessine();
