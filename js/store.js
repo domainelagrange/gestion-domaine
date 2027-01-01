@@ -10,6 +10,7 @@
     carnet         notes, choses à faire et demandes en cours (js/carnet/regles.js)
     sejours        réservations d'hébergement (id = N° eviivo), avec corrections et suivi du contrat
     ca_paiements   paiements eviivo par carte ou en caisse
+    factures       factures et avoirs des séjours, numérotés et figés (js/facture/calc.js)
     ca_params      réglages CA (ca:main), objectifs (ca:objectifs), historique avant 2025 (ca:historique), imports (ca:imports)
   Mode local : localStorage (ce PC seulement). Mode partagé : Supabase, synchro en temps réel.
 */
@@ -70,6 +71,27 @@ export const store = {
       }
     } else persist();
     return items.length;
+  },
+  /* Ajout sans jamais écraser : tout passe ou rien (numéros de facture). Un id déjà pris par un autre poste = erreur code 23505 */
+  async insertMany(col, items) {
+    if (this.readOnly) throw new Error("accès en lecture seule");
+    if (sb) {
+      const { error } = await sb.from("records").insert(items.map(it => ({ id: it.id, col, data: it.data, updated_at: new Date().toISOString() })));
+      if (error) throw error;
+    } else if (items.some(it => cache.get(col)?.has(it.id))) throw Object.assign(new Error("numéro déjà pris"), { code: "23505" });
+    items.forEach(it => setLocal(col, it.id, it.data, this.user?.id ?? null));
+    emit(col); if (!sb) persist();
+  },
+  /* Relit une collection dans la base, sans attendre la synchro */
+  async refresh(col) {
+    if (!sb) return;
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from("records").select("id,data,owner").eq("col", col).order("id").range(from, from + 999);
+      if (error) throw error;
+      all.push(...data); if (data.length < 1000) break;
+    }
+    cache.set(col, new Map()); all.forEach(r => setLocal(col, r.id, r.data, r.owner)); emit(col);
   },
   async patch(col, id, fields) { const cur = this.get(col, id) || {}; return this.put(col, id, { ...cur, ...fields }); },
   async del(col, id) {

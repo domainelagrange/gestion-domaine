@@ -6,11 +6,13 @@ import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
 import { COL_FC, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
+import { drawFactures, clicFacture, changeFacture, champsFacture, lireChampsFacture } from "../facture/vue.js";
+import { COL_FA } from "../facture/calc.js";
 export { caParMois };
 
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const MC = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
-const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["remp", "Remplissage"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
+const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["factures", "Factures"], ["remp", "Remplissage"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
 const pct = x => x == null || !isFinite(x) ? "—" : Math.round(x * 100) + " %";
 const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10).toLocaleString("fr-FR") + " %";
 const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
@@ -18,7 +20,7 @@ const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
 let ctx, root, st, P;
 /* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
 const RO = () => ctx.store.readOnly;
-const vues = () => RO() ? VUES.filter(([k]) => k !== "import") : VUES;
+const vues = () => RO() ? VUES.filter(([k]) => k !== "import" && k !== "factures") : VUES;
 const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj", "objReprise"]);
 function lectureSeule(el) {
   if (!RO() || !el) return;
@@ -48,7 +50,7 @@ export default {
   },
   update(cols) {
     majFiche(cols);
-    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons", "ca_caisse", COL_FC].some(c => cols.has(c))) return;
+    if (cols && !cols.has("*") && ![COL_SEJ, COL_PAY, COL_PAR, "dayspa", "bons", "ca_caisse", COL_FC, COL_FA].some(c => cols.has(c))) return;
     if ($("#caDlg")?.open && st.editing) return; // ne pas redessiner pendant une saisie
     draw();
   }
@@ -62,7 +64,7 @@ function draw() {
   $("#caNav").hidden = !["tdb", "remp", "caisse"].includes(st.vue);
   root.querySelectorAll("#caTabs button").forEach(b => b.setAttribute("aria-current", b.dataset.k === st.vue ? "page" : "false"));
   if (!vues().some(([k]) => k === st.vue)) st.vue = "tdb";
-  ({ tdb: drawTdb, resas: drawResas, remp: drawRemp, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
+  ({ tdb: drawTdb, resas: drawResas, factures: () => drawFactures(ctx, P, $("#caV")), remp: drawRemp, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
   lectureSeule($("#caV"));
 }
 const sejours = () => ctx.store.list(COL_SEJ);
@@ -168,6 +170,7 @@ function drawResas() {
       <button class="btn ghost sm" data-act="exportCsv">Exporter (tableur)</button>
       <button class="btn ghost sm" data-act="taxeOpen">Rapport taxe de séjour</button>
       <button class="btn ghost sm" data-act="perOpen">CA TTC d'une période</button>
+      ${RO() ? "" : `<button class="btn ghost sm" data-act="vue" data-k="factures">Factures du mois</button>`}
     </div>
     ${st.fOpen ? `<div class="card filtres">
       <label class="f">Arrivée du<input type="date" id="fDu" value="${esc(F.du)}"></label>
@@ -303,6 +306,7 @@ function openFiche(id) {
       ${gite ? `<h3 style="margin:6px 0 0">Contrat</h3><div class="chips" style="display:flex;gap:14px;flex-wrap:wrap">
         ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>
         ${avecContrat(s) && !RO() ? `<div><button class="btn line sm" type="button" data-act="fiche" data-id="${esc(s.id)}">Fiche client, formulaire et contrat</button></div>` : ""}` : ""}
+      ${s.fx || RO() ? "" : champsFacture(ctx, P, s)}
       <label class="f">Commentaire<input type="text" id="fxCom" maxlength="300" value="${v(m.comment)}"></label>
     </div>
     <div class="df">${s.m && !s.fx ? `<button class="btn ghost" type="button" data-act="resetM" style="margin-right:auto">Revenir aux valeurs de l'export</button>` : ""}<button class="btn ghost" type="button" data-act="close">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
@@ -348,6 +352,7 @@ async function saveFiche() {
   const data = { ...s }; delete data.id; delete data.owner;
   if (Object.keys(m).length) data.m = m; else delete data.m;
   if (Object.keys(ct).length) data.ct = ct; else delete data.ct;
+  const fa = lireChampsFacture(s); if (fa && Object.keys(fa).length) data.fa = fa; else delete data.fa;
   try { await ctx.store.put(COL_SEJ, s.id, data); toast("Réservation enregistrée"); $("#caDlg").close(); }
   catch (e) { toast("Erreur : " + e.message); }
 }
@@ -716,6 +721,7 @@ async function onClick(e) {
   const a = b.dataset.act;
   if (a === "ct") return; // géré par onChange
   if (RO() && ECRITURE.has(a)) return;
+  if (a.startsWith("fa-")) return clicFacture(ctx, P, a, b);
   switch (a) {
     case "vue": st.vue = b.dataset.k; draw(); break;
     case "y": st.year += +b.dataset.d; draw(); break;
@@ -758,6 +764,7 @@ async function onClick(e) {
 async function onChange(e) {
   const t = e.target;
   if (t.id === "dzFile") { lireFichiers([...t.files]); t.value = ""; return; }
+  if (t.dataset.fad != null) return changeFacture(ctx, t);
   if (t.id === "resYear") { st.resYear = t.value; draw(); return; }
   if (RO() && (t.dataset.mixte != null || t.dataset.etab != null || t.dataset.act === "ct")) return;
   if (t.dataset.mixte != null) { const v = parseNum(t.value); const mixtes = { ...(cfgCaisse().mixtes || {}) }; if (v) mixtes[t.dataset.mixte] = r2(v); else delete mixtes[t.dataset.mixte]; await saveCfgCaisse({ mixtes }); return; }
