@@ -46,6 +46,11 @@ export function drawFactures(ctx, P, el) {
   const etat = r => r.etat === "faite" ? `<span class="pill ok">Facture ${esc(r.f.numero)}</span> ${r.f.envoyeeLe ? `<span class="pill off">${r.f.envoi === "client" ? "Envoyée au client" : "Clôturée"} le ${dateShort(r.f.envoyeeLe)}</span>` : differe(r.f, r.p.doc) ? `<span class="pill wait">Fiche modifiée : à rééditer</span>` : `<span class="pill open">Modifiable</span>`}` : r.etat === "eviivo" ? `<span class="pill off">Déjà dans eviivo : ${esc(r.s.fa.eviivo)}</span>`
     : r.etat === "sans" ? `<span class="pill off" style="white-space:normal">Pas de facture : ${esc(r.p.sans)}</span>` : r.etat === "avenir" ? `<span class="pill off">${r.spa ? "À venir" : "Séjour pas terminé"}</span>` : r.etat === "prete" ? `<span class="pill open">Prête</span>` : `<span class="pill wait" style="white-space:normal">Manque : ${esc(r.p.manque.join(", "))}</span>`;
   const av = factures(ctx.store).filter(f => f.type === "avoir" && R.some(r => r.s.id === f.sej));
+  /* avancement du mois : « 47 prêtes / 50 » ; les lignes sans facture ou déjà dans eviivo ne comptent pas */
+  const aFaire = R.filter(r => r.etat !== "sans" && r.etat !== "eviivo"), pl = (k, a, b = a + "s") => `${n(k)} ${n(k) > 1 ? b : a}`;
+  const avance = [n("faite") ? pl("faite", "éditée") : "", n("prete") || !n("faite") ? pl("prete", "prête") : ""].filter(Boolean).join(" + ");
+  const reste = [n("manque") ? `${n("manque")} à compléter` : "", n("avenir") ? `${n("avenir")} à venir` : "", n("sans") ? `${n("sans")} sans facture` : "", n("eviivo") ? `${n("eviivo")} déjà dans eviivo` : ""].filter(Boolean);
+  const bilan = R.length ? `<p style="margin:0 0 12px"><b style="font-size:17px">${avance} / ${aFaire.length}</b><span class="muted"> · total ${eur(aFaire.reduce((t, r) => t + (r.f?.doc?.totaux?.ttc ?? r.p.doc.totaux.ttc), 0))} TTC${reste.length ? " · " + reste.join(" · ") : ""}</span></p>` : "";
   el.innerHTML = `
     <div class="toolbar" style="margin-bottom:12px">
       <div class="mnav"><button class="iconbtn" data-act="fa-mois" data-d="-1" aria-label="Mois précédent">‹</button><span class="lbl">${moisLib(mois)}</span><button class="iconbtn" data-act="fa-mois" data-d="1" aria-label="Mois suivant">›</button></div>
@@ -55,6 +60,7 @@ export function drawFactures(ctx, P, el) {
       ${nonEnvoyees(R).length ? `<button class="btn line sm" data-act="fa-envoyees" title="À faire quand les factures partent à la comptabilité : elles sont alors figées">Clôturer le mois (${nonEnvoyees(R).length})</button>` : ""}
       ${n("faite") ? `<button class="btn ghost sm" data-act="fa-relire">Reprendre les PDF du mois (${n("faite")})</button>` : ""}
     </div>
+    ${bilan}
     ${mois < DEF_FACT.double ? `<p class="note info">${moisLib(mois)} a été facturé dans eviivo : seul l'essai est possible ici.</p>` : mois < DEF_FACT.debut ? `<p class="note info">Mois de comparaison : ${moisLib(mois)} est aussi facturé dans eviivo, et ce sont les factures eviivo qui partent au comptable et aux clients. Celles d'ici ont leur propre suite (${esc(c.prefixe ?? DEF_FACT.prefixe)}${mois.slice(0, 4)}-00001…).</p>` : ""}
     ${n("manque") ? `<p class="note">${n("manque")} ligne${n("manque") > 1 ? "s" : ""} à compléter avant facturation. Cliquez sur une ligne pour remplir la fiche.</p>` : ""}
     ${R.length ? `<div class="tablewrap card" style="padding:0"><table class="t"><thead><tr><th>Date</th><th>Client</th><th>Logement ou Day Spa</th><th>Pays</th><th class="r">Total TTC</th><th>État</th><th></th></tr></thead><tbody>
