@@ -1,10 +1,11 @@
 /*
-  Factures des séjours : contrôle des informations du client, lignes, TVA et paiements.
+  Factures des séjours et des Day Spa : contrôle des informations du client, lignes, TVA et paiements.
   Module sans dépendance au navigateur (testable avec Node). Le dessin du PDF est dans pdf.js, l'écran dans vue.js.
 
   Sur la réservation (collection « sejours »), champ fa = informations de facturation saisies dans la fiche :
     { nom, prenom, civ, societe, pays, adresse, extra (libellé du supplément), extraTva, eviivo (N° de la facture déjà faite dans eviivo) }
-  Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej, date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
+  Sur le Day Spa (collection « dayspa »), même champ fa : { nom, prenom, civ, societe, adresse, eviivo }
+  Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej (id du séjour ou du Day Spa), date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
   Une facture est figée au premier envoi (envoyeeLe ; envoi = "client" ou "cloture" du mois pour la comptabilité). Avant, on peut la rééditer sous le même numéro.
 */
 import { calc, r2 } from "../ca/calc.js";
@@ -16,7 +17,8 @@ export const DEF_FACT = {
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
-    grange: "Gîte \"La Grange Ungersheim\" Détente & Loisirs", onirique: "Location du gîte", authentique: "Location du gîte"
+    grange: "Gîte \"La Grange Ungersheim\" Détente & Loisirs", onirique: "Location du gîte", authentique: "Location du gîte",
+    express: "Day Spa formule Express", relaxation: "Day Spa formule Relaxation", detente: "Day Spa formule Détente", privilege: "Day Spa formule Privilège"
   }
 };
 export const SOCIETE = {
@@ -80,6 +82,20 @@ export function extrasLisibles(v) {
 const ligne = (o, ttc, taux) => { const ht = r2(ttc / (1 + taux)); return { ...o, ht, pu: r2(ht / o.qte), taux, tva: r2(ttc - ht), ttc: r2(ttc) }; };
 const nb = (n, mot) => `${n} ${mot}${n === 1 ? "" : "s"}`;
 
+const som = (k, L) => r2(L.reduce((t, l) => t + l[k], 0));
+const totauxDe = lignes => { const biens = lignes.filter(l => !l.taxe); return { ht: som("ht", biens), tva: som("tva", biens), taxes: som("ttc", lignes.filter(l => l.taxe)), ttc: som("ttc", lignes) }; };
+const recapDe = lignes => [...new Set(lignes.map(l => l.taux))].sort((a, b) => b - a).map(t => { const L = lignes.filter(l => l.taux === t); return { taux: t, ht: som("ht", L), tva: som("tva", L), ttc: som("ttc", L) }; });
+const argent = n => `${r2(n).toFixed(2).replace(".", ",")} €`;
+/* Paiements du plus récent au plus ancien, solde et alertes */
+function solder(pays, ttc, alertes) {
+  pays.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const paye = som("montant", pays), solde = r2(ttc + paye);
+  if (solde > 0.01) alertes.push(`reste à payer ${argent(solde)}`);
+  if (solde < -0.01) alertes.push(`trop-perçu ${argent(-solde)}`);
+  return { paye, solde };
+}
+const nomClient = c => ({ nom: [c.civ, c.prenom, c.nom].filter(Boolean).join(" "), nomF: c.nom, prenom: c.prenom, societe: c.societe });
+
 /* Canal où la plateforme encaisse : Airbnb encaisse tout (taxe de séjour comprise), les autres l'hébergement seul */
 const SANS_AGENCE = ["Site web", "Direct", "Autre", ""];
 
@@ -104,9 +120,7 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
     if (!lib) manque.push("libellé du supplément");
     lignes.push(ligne({ dates: [s.dep], chambre: ch, desc: lib || "Supplément", qte: 1 }, supp, f.extraTva ?? taux));
   }
-  const som = (k, L) => r2(L.reduce((t, l) => t + l[k], 0)), biens = lignes.filter(l => !l.taxe);
-  const totaux = { ht: som("ht", biens), tva: som("tva", biens), taxes: c.taxe, ttc: som("ttc", lignes) };
-  const recap = [...new Set(lignes.map(l => l.taux))].sort((a, b) => b - a).map(t => { const L = lignes.filter(l => l.taux === t); return { taux: t, ht: som("ht", L), tva: som("tva", L), ttc: som("ttc", L) }; });
+  const totaux = totauxDe(lignes), recap = recapDe(lignes);
 
   /* paiements : ceux d'eviivo, puis ce que la plateforme a encaissé (absent du rapport des paiements) */
   const pays = paiements.map(p => ({ date: p.date, desc: [p.meth, p.desc].map(txt).filter(Boolean).join(" - "), montant: -r2(p.carte || p.caisse || 0) })).filter(p => p.montant);
@@ -115,16 +129,63 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
     const ag = s.canal === "Airbnb" ? reste : Math.min(reste, lignes[0].ttc);
     pays.push({ date: s.resaLe || s.arr, desc: "Payé via une Agence en ligne *", montant: -r2(ag) });
   }
-  pays.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const paye = r2(pays.reduce((t, p) => t + p.montant, 0)), solde = r2(totaux.ttc + paye);
-  if (solde > 0.01) alertes.push(`reste à payer ${solde.toFixed(2).replace(".", ",")} €`);
-  if (solde < -0.01) alertes.push(`trop-perçu ${(-solde).toFixed(2).replace(".", ",")} €`);
+  const { paye, solde } = solder(pays, totaux.ttc, alertes);
   if (f.extraTva == null && Math.abs(c.tva - totaux.tva) > 0.03) alertes.push("TVA corrigée à la main dans la fiche : la facture applique le taux normal");
 
   return { manque, alertes, supp, extraAuto, gite, client,
-    doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { nom: [client.civ, client.prenom, client.nom].filter(Boolean).join(" "), nomF: client.nom, prenom: client.prenom, societe: client.societe, adresse: gite ? lignesAdresse(client.adresse).join("\n") : "", pays: client.pays },
+    doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: gite ? lignesAdresse(client.adresse).join("\n") : "", pays: client.pays },
       resa: s.id, ref: s.refAchat || "", arr: s.arr, dep: s.dep, lignes, totaux, recap, paiements: pays, paye, solde } };
 }
+
+/* ---------- Day Spa ---------- */
+export const estGrange = f => f === "detente" || f === "privilege";
+const MODE_SPA = { "CB": "Carte bancaire", "SumUp (lien)": "Lien de paiement SumUp" };
+const QUOI = { acompte: "Acompte" };
+export function clientSpa(r) {
+  const f = r.fa || {}, d = decouperNom(r.nom), prenom = capit(txt(f.prenom || d.prenom)), nom = maj(txt(f.nom || d.nom));
+  const c = f.civ ?? (r.civ === "Madame" ? "f" : r.civ === "Monsieur" ? "m" : civiliteDuPrenom(`${prenom} X`));
+  const { adresse, pays } = separerPays(f.adresse);
+  return { prenom, nom, civ: c === "f" ? "Mme" : c === "m" ? "M." : "", societe: txt(f.societe), adresse, pays, paysPropose: "" };
+}
+/*
+  Bons cadeaux : pas de TVA ni de facture à la vente du bon ; le jour du Day Spa, la facture porte le prix entier
+  avec sa TVA et le bon figure dans les paiements, comme une carte bancaire (pratique d'Amaury, 01/01/2027).
+  - réglage cfg.bonPresta = "vente" : si le comptable veut la TVA des bons « prestation » à la vente, leur part est
+    déduite de la facture du Day Spa (elle a alors sa propre facture à la vente) ;
+  - bon offert : personne n'a payé, sa part est toujours déduite.
+  Le chiffre d'affaires (spaParMois) suit ses propres règles : ne pas l'aligner ici.
+  sans = raison pour laquelle aucune facture n'est à faire (bon offert, annulé).
+*/
+export function preparerSpa(r, { P, bons = [], cfg = {} }) {
+  const client = clientSpa(r), manque = [], alertes = [], taux = P.tvaSpa, total = r2(r.total), recus = r.paiements || [];
+  const bonDe = code => bons.find(b => b.code === code), deduit = b => b?.paiement === "Offert" || b?.type === "prestation" && cfg.bonPresta === "vente";
+  const parBon = new Map(), pays = [];
+  const note = (code, m, date) => !deduit(bonDe(code)) ? pays.push({ date, desc: `${bonDe(code)?.type === "montant" ? "Carte cadeau" : "Bon cadeau"} ${code}`.trim(), montant: -r2(m) }) : parBon.set(code, r2((parBon.get(code) || 0) + m));
+  for (const p of recus) { const m = +p.montant || 0; if (!m) continue; if (p.bonCode) note(p.bonCode, m, p.date); else pays.push({ date: p.date, desc: [MODE_SPA[p.mode] || txt(p.mode), QUOI[p.quoi]].filter(Boolean).join(" - "), montant: -r2(m) }); }
+  if (!recus.length && +r.partBon) note(r.bonCode || "", +r.partBon, r.date); // anciens Day Spa repris du tableau
+  if (!client.nom) manque.push("nom");
+  if (!client.prenom) manque.push("prénom");
+  const lieu = estGrange(r.f) ? "La Grange Ungersheim" : "L'Inspiration", n = +r.n || 1, parPers = !estGrange(r.f), lib = { ...DEF_FACT.desc, ...(cfg.desc || {}) }[r.f] || "Day Spa";
+  const lignes = [ligne({ dates: [r.date], chambre: lieu, desc: `${lib}, ${nb(n, "personne")}`, qte: parPers ? n : 1 }, total, taux)];
+  let libre = total;
+  for (const [code, m] of parBon) {
+    const x = r2(Math.min(m, libre)); if (!x) continue; libre = r2(libre - x);
+    lignes.push(ligne({ dates: [r.date], chambre: "", desc: `Bon cadeau ${code}${bonDe(code)?.paiement === "Offert" ? " offert" : ", déjà réglé à l'achat"}`.replace("  ", " "), qte: 1 }, -x, taux));
+  }
+  const totaux = totauxDe(lignes), { paye, solde } = solder(pays, totaux.ttc, alertes);
+  const garde = r2(recus.reduce((t, p) => t + (p.bonCode ? 0 : +p.montant || 0), 0));
+  const sans = r.statut === "annule" ? (r.acompteGarde === false ? `Annulé, ${argent(garde)} à rembourser` : `Annulé, acompte gardé ${argent(garde)}`)
+    : total > 0 && libre <= 0.005 ? `Réglé par le bon ${[...parBon.keys()].map(k => k + (bonDe(k)?.paiement === "Offert" ? " (offert)" : "")).join(", ")}` : "";
+  if (!sans && !recus.length) {
+    if (r.viaBon) manque.push("bon cadeau à noter dans les paiements du Day Spa");
+    else if (r.importe && solde > 0.01) manque.push("paiements à noter dans la fiche Day Spa (ancien tableau)");
+  }
+  return { manque, alertes, sans, client, doc: { etab: "Domaine La Grange Ungersheim", modele: "domaine", spa: true, client: { ...nomClient(client), adresse: lignesAdresse(client.adresse).join("\n"), pays: client.pays },
+    resa: "", ref: "", arr: r.date, dep: r.date, heure: [r.h1, r.h2].filter(Boolean).join(" - "), lignes, totaux, recap: recapDe(lignes), paiements: pays, paye, solde } };
+}
+/* Day Spa d'un mois ; une annulation sans argent reçu n'a rien à montrer */
+export const spaFacturables = (dayspa, mois) => dayspa.filter(r => (r.date || "").startsWith(mois) && (+r.total || 0) > 0 && (r.statut !== "annule" || (r.paiements || []).some(p => !p.bonCode && +p.montant)))
+  .sort((a, b) => a.date.localeCompare(b.date) || String(a.h1).localeCompare(String(b.h1)) || a.id.localeCompare(b.id));
 
 /* ---------- choix des réservations et numérotation ---------- */
 /* Séjours facturables d'un mois : confirmés, terminés dans le mois, montant positif, arrivés depuis eviivo */

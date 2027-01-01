@@ -64,12 +64,12 @@ function page1(pdf, d, logo) {
   [...(d.client.adresse ? couper(pdf, d.client.adresse, 300) : []), d.client.pays].filter(Boolean).forEach((l, i) => ecrire(pdf, l, G, ya + i * 10.43));
   ecrire(pdf, d.etab, D, 154.1, { b: true, al: "right" }); ecrire(pdf, SOCIETE.nom, D, 164.5, { b: true, al: "right" });
   let y = 174.9;
-  for (const [k, v] of [["Numéro de TVA / taxe", SOCIETE.tvaIntra], [d.type === "avoir" ? "N° Avoir" : "N° Facture", d.numero], d.annule && ["Annule la facture", d.annule], ["Réservation", d.resa], d.ref && ["Référence", d.ref], ["Arrivée le", dateF(d.arr)], ["Départ le", dateF(d.dep)], ["Date", dateF(d.date)]].filter(Boolean)) {
+  for (const [k, v] of [["Numéro de TVA / taxe", SOCIETE.tvaIntra], [d.type === "avoir" ? "N° Avoir" : "N° Facture", d.numero], d.annule && ["Annule la facture", d.annule], d.resa && ["Réservation", d.resa], d.ref && ["Référence", d.ref], ...(d.spa ? [["Day Spa du", dateF(d.arr)], d.heure && ["Horaire", d.heure]] : [["Arrivée le", dateF(d.arr)], ["Départ le", dateF(d.dep)]]), ["Date", dateF(d.date)]].filter(Boolean)) {
     ecrire(pdf, k + " :", 485.9, y, { b: true, al: "right" }); ecrire(pdf, v, D, y, { c: GRIS, al: "right" }); y += 10.43;
   }
   y = Math.max(257.6, y + 9.8); // 257.6 sur le modèle
   const T = { sz: 9.67, c: GRIS }, R = { ...T, al: "right" };
-  [["Date", 22.3], ["Chambre", 95.5], ["Description", 192.9]].forEach(([t, x]) => ecrire(pdf, t, x, y + 5.2, T));
+  [["Date", 22.3], [d.spa ? "Lieu" : "Chambre", 95.5], ["Description", 192.9]].forEach(([t, x]) => ecrire(pdf, t, x, y + 5.2, T));
   [["P.U.", 371.6], ["Qté", 394.4], ["Prix H.T", 440.4], ["T.T.C", D]].forEach(([t, x]) => ecrire(pdf, t, x, y + 5.2, R));
   ecrire(pdf, "Taux de", 485.9, y, R); ecrire(pdf, "TVA", 485.9, y + 11.1, R); ecrire(pdf, "TVA /", 527.2, y, R); ecrire(pdf, "Taxes", 527.2, y + 11.1, R);
   y += 29.35; tirets(pdf, y);
