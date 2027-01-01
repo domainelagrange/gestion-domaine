@@ -96,6 +96,7 @@ export function champsFacture(ctx, P, s) {
       <label class="f">Déjà facturé dans eviivo, N°<input type="text" id="faEviivo" maxlength="40" value="${v(f.eviivo)}"></label>
     </div>
     ${r.p.gite ? `<label class="f">Adresse complète<textarea id="faAdr" rows="2" maxlength="300" placeholder="${v(a.adresse || "N° et rue, code postal, ville")}">${v(f.adresse)}</textarea></label>` : ""}
+    ${s.charges?.length ? `<p class="muted small" style="margin:0">Suppléments et remises lus dans eviivo : ${s.charges.map(x => `${esc(x.nom)} ${eur(x.ttc)} (${dateShort(x.date)})`).join(" · ")}</p>` : ""}
     ${r.p.supp ? `<div class="grid3"><label class="f">${r.p.supp < 0 ? "Remise" : "Supplément"} de ${eur(Math.abs(r.p.supp))} : libellé<input type="text" id="faExtra" maxlength="120" value="${v(f.extra)}" placeholder="${v(r.p.extraAuto || "30 minutes accès espace détente…")}"></label>
       <label class="f">TVA<select id="faTva">${[["", "10 %"], ["0.2", "20 %"]].map(([k, l]) => `<option value="${k}" ${String(f.extraTva ?? "") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>` : ""}`;
 }

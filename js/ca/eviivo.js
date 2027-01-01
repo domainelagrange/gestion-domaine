@@ -1,7 +1,8 @@
 /*
   Lecture des exports eviivo (déjà convertis en tableau de lignes).
   Les colonnes sont retrouvées par leur titre : l'ordre peut changer, ou des colonnes vides s'intercaler.
-  Trois rapports reconnus : « Toutes les réservations » (CSV), « Rapport OTA » (commissions), « Paiements et remboursements ».
+  Quatre rapports reconnus : « Toutes les réservations » (CSV), « Rapport OTA » (commissions), « Paiements et remboursements »,
+  « Guest and Owner Charges » (suppléments et remises par réservation, pour les factures).
 */
 import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe, indexPaiements, pointageAuto, parLecteur, fraisDe, r2 } from "./calc.js";
 import { paysDuTel } from "../facture/calc.js";
@@ -29,6 +30,7 @@ const KINDS = {
   resa: { need: [H.n, H.arr], label: "Réservations" },
   ota: { need: [["ota reference"], ["valeur nette", "net value"]], label: "Commissions OTA" },
   paie: { need: [["date de paiement", "payment date"], ["reference paiement", "payment reference"]], label: "Paiements" },
+  charges: { need: [["date de la transaction", "transaction date"], ["entry date"], ["reservation", "booking"], ["nom", "name"]], label: "Suppléments et remises" },
   sumup: { need: [["horodatage"], ["montant des frais"]], label: "Transactions SumUp" }
 };
 export const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
@@ -117,6 +119,20 @@ export function parsePaie(rows, det, P) {
       desc: String(r[I.desc] ?? "").trim().slice(0, 120), carte, caisse, type: String(r[I.type] ?? "").trim() });
   }
   return out;
+}
+/* Rapport « Guest and Owner Charges » : une ligne par supplément (+) ou remise (-). Deux lignes identiques le même jour sont normales. */
+export function parseCharges(rows, det) {
+  const c = det.cells, I = { nom: col(c, "nom", "name"), date: col(c, "date de la transaction", "transaction date"), total: col(c, "total"), resa: col(c, "reservation", "booking"), type: col(c, "type") };
+  const map = new Map(); let lignes = 0, du = "", au = "";
+  for (const r of rows.slice(det.header + 1)) {
+    const id = String(r[I.resa] ?? "").trim(), date = parseDate(r[I.date]), ttc = parseNum(r[I.total]), nom = String(r[I.nom] ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!/^\d{3}-\d{3}-\d{3}$/.test(id) || !date || !ttc || !nom) continue;
+    if (/propri|owner/i.test(String(r[I.type] ?? ""))) continue; // charge du propriétaire, pas du client
+    if (!map.has(id)) map.set(id, []);
+    map.get(id).push({ date, nom, ttc: r2(ttc) }); lignes++;
+    if (!du || date < du) du = date; if (date > au) au = date;
+  }
+  return { map, lignes, du, au };
 }
 /* Export « Transactions » de SumUp : paiements réussis, avec leurs frais. L'heure y est en temps universel. */
 const enParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
@@ -236,9 +252,9 @@ export function parseCSV(text) {
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
    existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : paiements déjà enregistrés */
 const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
-export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
+export function planImport({ existing, resas = [], otaMaps = [], charges = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
   const debut = P.debutEviivo || "0000";
-  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
+  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, chargesResas: 0, chargesSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
   const touched = new Set(), unchanged = new Set();
   for (const r of resas) {
     if (!r.arr || r.arr < debut) { stats.ignorees++; continue; }
@@ -273,6 +289,17 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
       }
     });
   }
+  /* suppléments et remises : ceux de la période du fichier remplacent les précédents, réservation par réservation */
+  const ordre = L => [...L].sort((a, b) => a.date.localeCompare(b.date) || a.nom.localeCompare(b.nom) || a.ttc - b.ttc), cle = L => JSON.stringify(ordre(L || []).map(x => [x.date, x.nom, x.ttc]));
+  for (const f of charges) f.map.forEach((L, id) => {
+    const s = work.get(id) || existing.get(id);
+    if (!s || s.fx) { stats.chargesSansResa++; return; }
+    stats.chargesResas++;
+    const neuf = ordre([...(s.charges || []).filter(x => x.date < f.du || x.date > f.au), ...L]);
+    if (cle(neuf) === cle(s.charges)) return;
+    work.set(id, { ...structuredClone(s), charges: neuf });
+    if (!touched.has(id)) { touched.add(id); stats.modifiees++; if (unchanged.has(id)) stats.inchangees--; }
+  });
   const newPays = [], connus = new Set(oldPays.map(p => p.id));
   for (const p of pays) {
     if (connus.has(p.id)) { stats.paiementsConnus++; continue; }

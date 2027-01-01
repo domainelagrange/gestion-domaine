@@ -13,7 +13,7 @@ voient les mêmes données en temps réel.
 | Ménage | Heures des intervenant(e)s, validation, export tableur, planning des prestations, tarifs, logements |
 | Bons cadeaux | Création avec code unique, impression au modèle « Carte cadeau », suivi des utilisations |
 | Day Spa | Fiche de confirmation et mail (copier vers Gmail), réservations en fiche (paiements, bons et cartes cadeaux, annulation), calendrier, acompte réglable |
-| Chiffre d'affaires | Import des exports eviivo par glisser-déposer, réservations par logement (fiche modifiable), tableau de bord mensuel, remplissage, contrats des gîtes, factures du mois pour les séjours et les Day Spa (contrôle des informations du client, numérotation à la suite, PDF, avoirs ; `js/facture/`), caisse, réglages (taxe de séjour, objectifs, ouvertures). Calculs dans `js/ca/` |
+| Chiffre d'affaires | Import des exports eviivo par glisser-déposer (réservations, commissions, paiements, suppléments et remises), réservations par logement (fiche modifiable), tableau de bord mensuel, remplissage, contrats des gîtes, factures du mois pour les séjours et les Day Spa (contrôle des informations du client, numérotation à la suite, PDF, avoirs ; `js/facture/`), caisse, réglages (taxe de séjour, objectifs, ouvertures). Calculs dans `js/ca/` |
 | Équipe & réglages | Accès des personnes, sauvegarde / restauration |
 
 Ajouter un onglet : une ligne dans `TABS` (`js/app.js`) et un fichier dans `js/tabs/`.
