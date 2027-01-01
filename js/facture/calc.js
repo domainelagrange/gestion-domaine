@@ -14,6 +14,7 @@ import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
 export const COL_FA = "factures";
 export const DEF_FACT = {
   prefixe: "DLG-", debut: "2027-01", double: "2026-12", // double = mois facturé à la fois dans eviivo et ici, pour comparer (suite DLG-2026, rien ne part au comptable) ; debut = l'appli seule
+  taxeEviivo: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 }, // € par adulte et par nuit réglés dans eviivo (peut différer de CA > Réglages)
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
@@ -99,6 +100,20 @@ const nomClient = c => ({ nom: [c.civ, c.prenom, c.nom].filter(Boolean).join(" "
 /* Canal où la plateforme encaisse : Airbnb encaisse tout (taxe de séjour comprise), les autres l'hébergement seul */
 const SANS_AGENCE = ["Site web", "Direct", "Autre", ""];
 
+/*
+  Taxe de séjour réellement facturée au client. eviivo ne l'exporte pas à part, et son tarif peut différer de celui de l'appli :
+  sans cela, l'écart de quelques centimes passerait pour un supplément.
+  Dans l'ordre : taxe corrigée dans la fiche ; tarif de l'appli ou d'eviivo qui retombe juste (aucun supplément) ;
+  Airbnb (tarif de l'appli, arrondi à sa façon) : les centimes vont dans la taxe ; sinon tarif d'eviivo.
+*/
+export function taxeFacturee(s, c, heb, adNuits, cfg = {}) {
+  const t = s.m?.taxe; if (t != null && t !== "" || heb == null || !c.taxe) return c.taxe;
+  const ecart = r2(c.montant - heb), ev = r2(adNuits * (cfg.taxeEviivo?.[s.ent] ?? DEF_FACT.taxeEviivo[s.ent] ?? 0)) || c.taxe;
+  for (const x of [c.taxe, ev]) if (r2(ecart - x) === 0) return x;
+  if (s.canal === "Airbnb") { const sup = r2(ecart - c.taxe), rond = Math.round(sup); return Math.abs(sup - rond) <= 0.05 ? r2(ecart - rond) : c.taxe; }
+  return ev;
+}
+
 export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
   const c = calc(s, P), f = s.fa || {}, client = clientDe(s, fiche), manque = [], alertes = [];
   const gite = !!P.ents.find(e => e.id === s.ent)?.gite, desc = { ...DEF_FACT.desc, ...(cfg.desc || {}) };
@@ -108,12 +123,12 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
   if (gite && !adresseComplete(client.adresse)) manque.push(client.adresse ? "adresse incomplète" : "adresse");
   if (!client.pays) manque.push("pays");
 
-  const ch = s.nomCh || "", heb = s.rch == null ? null : r2(s.rch), horsTaxe = r2(c.montant - c.taxe), taux = P.tva;
+  const ch = s.nomCh || "", heb = s.rch == null ? null : r2(s.rch), taxe = taxeFacturee(s, c, heb, ad * c.nuits, cfg), horsTaxe = r2(c.montant - taxe), taux = P.tva;
   const supp = heb == null ? 0 : r2(horsTaxe - heb);
   if (heb == null) manque.push("détail des montants (refaire l'import eviivo)");
   const n = c.nuits || 1, dates = nuits(s.arr, n);
   const lignes = [ligne({ dates, chambre: ch, desc: desc[s.ch] || desc[s.ent] || "Hébergement", qte: n }, supp ? heb : horsTaxe, taux)];
-  if (c.taxe) lignes.push({ dates, chambre: ch, desc: `Taxe de séjour ${nb(ad, "Adulte")} ${nb(enf, "Enfant")}`, pu: 0, qte: n, ht: 0, taux: 0, tva: c.taxe, ttc: c.taxe, taxe: true });
+  if (taxe) lignes.push({ dates, chambre: ch, desc: `Taxe de séjour ${nb(ad, "Adulte")} ${nb(enf, "Enfant")}`, pu: 0, qte: n, ht: 0, taux: 0, tva: taxe, ttc: taxe, taxe: true });
   const extraAuto = supp < 0 ? "Remise" : extrasLisibles(s.extras);
   if (supp) {
     const lib = txt(f.extra) || extraAuto;
@@ -130,7 +145,7 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
     pays.push({ date: s.resaLe || s.arr, desc: "Payé via une Agence en ligne *", montant: -r2(ag) });
   }
   const { paye, solde } = solder(pays, totaux.ttc, alertes);
-  if (f.extraTva == null && Math.abs(c.tva - totaux.tva) > 0.03) alertes.push("TVA corrigée à la main dans la fiche : la facture applique le taux normal");
+  if (f.extraTva == null && m.tva != null && m.tva !== "" && Math.abs(c.tva - totaux.tva) > 0.03) alertes.push("TVA corrigée à la main dans la fiche : la facture applique le taux normal");
 
   return { manque, alertes, supp, extraAuto, gite, client,
     doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: gite ? lignesAdresse(client.adresse).join("\n") : "", pays: client.pays },
