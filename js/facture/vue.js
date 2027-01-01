@@ -67,13 +67,16 @@ export function drawFactures(ctx, P, el) {
     <p class="muted small">Séjours confirmés dont le départ tombe dans le mois. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Day Spa : nom et prénom, TVA à ${Math.round(P.tvaSpa * 1000) / 10} %. Un bon cadeau vendu est un moyen de paiement : la facture du Day Spa porte le prix entier et sa TVA${c.bonPresta === "vente" ? ", sauf les bons prestation, déduits car leur TVA est comptée à la vente" : ""}. La part payée par un bon offert est déduite. Le nom passe tout seul en majuscules. Tant que le mois n'est pas clôturé, corrigez la fiche puis « Rééditer » : la facture garde son numéro. Après la clôture (envoi à la comptabilité), ou si elle est déjà partie chez le client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
     <details class="card" style="margin-top:14px"><summary><b>Réglages des factures</b></summary>
       <div class="form" style="margin-top:12px"><label class="f">Début des numéros (suivi de l'année et du numéro : ${esc(c.prefixe ?? DEF_FACT.prefixe)}${todayS().slice(0, 4)}-00001)<input type="text" data-fad="prefixe" maxlength="12" value="${esc(c.prefixe ?? DEF_FACT.prefixe)}"></label>
+      <div class="grid3">${P.ents.map(e => `<label class="f">Taxe de séjour dans eviivo, ${esc(e.nom)} (€ par adulte et nuit)<input type="text" inputmode="decimal" data-fad="taxe:${esc(e.id)}" value="${esc(String(c.taxeEviivo?.[e.id] ?? DEF_FACT.taxeEviivo[e.id] ?? "").replace(".", ","))}"></label>`).join("")}</div>
       <label class="f">TVA des bons cadeaux « prestation » (à confirmer avec le comptable)<select data-fad="bonPresta"><option value="">Le jour du Day Spa : le bon est un moyen de paiement</option><option value="vente" ${c.bonPresta === "vente" ? "selected" : ""}>À la vente du bon : il est déduit de la facture du Day Spa</option></select></label>
       ${Object.keys(DEF_FACT.desc).map(k => `<label class="f">Description : ${esc(P.ents.find(e => e.id === k)?.nom || P.ents.flatMap(e => e.chambres || []).find(x => x.id === k)?.nom || { express: "Day Spa Express", relaxation: "Day Spa Relaxation", detente: "Day Spa Détente", privilege: "Day Spa Privilège" }[k] || "L'Inspiration en gîte entier")}<input type="text" data-fad="${k}" maxlength="120" value="${esc(desc[k])}"></label>`).join("")}</div></details>`;
 }
 
 export async function changeFacture(ctx, t) {
   const c = sans(cfg(ctx.store)), v = t.value.trim(), k = t.dataset.fad;
-  if (k === "prefixe" || k === "bonPresta") c[k] = v; else { c.desc = { ...(c.desc || {}) }; if (v) c.desc[k] = v; else delete c.desc[k]; }
+  if (k === "prefixe" || k === "bonPresta") c[k] = v;
+  else if (k.startsWith("taxe:")) { const e = k.slice(5), x = parseFloat(v.replace(",", ".")); c.taxeEviivo = { ...(c.taxeEviivo || {}) }; if (x >= 0) c.taxeEviivo[e] = x; else delete c.taxeEviivo[e]; }
+  else { c.desc = { ...(c.desc || {}) }; if (v) c.desc[k] = v; else delete c.desc[k]; }
   try { await ctx.store.put(COL_PAR, "ca:factures", c); toast("Réglage enregistré"); } catch (e) { toast("Erreur : " + e.message); }
 }
 
