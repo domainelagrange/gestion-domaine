@@ -161,12 +161,29 @@ export function lireRecapBanque(texte) {
   const t = s.match(/\|total\|(\d+)\|(\d[\d ]*,\d\d)\|(\d[\d ]*,\d\d)/);
   return M && t ? { mois: `${per[2]}-${String(M).padStart(2, "0")}`, n: +t[1], total: parseNum(t[2]), frais: parseNum(t[3]) } : null;
 }
-/* Répartit la commission du mois entre les paiements du TPE virtuel, au prorata des montants (au centime près en tout) */
+/* Répartit la commission du mois entre les paiements du TPE virtuel, au prorata des montants (au centime près en tout).
+   Un paiement des derniers jours du mois peut passer à la banque le mois suivant : si le récap ne correspond pas tel quel,
+   on cherche le plus petit report de fin de mois (3 derniers jours) qui donne exactement son nombre et son montant. */
+function paiementsDuRecap(b, tpe) {
+  const [y, m] = b.mois.split("-").map(Number), jour = (a, n) => new Date(Date.UTC(y, a, n)).toISOString().slice(0, 10);
+  const L = tpe.filter(p => p.date.startsWith(b.mois)), cents = x => Math.round(Number(x) * 100);
+  const mobiles = [...tpe.filter(p => p.date >= jour(m - 1, -2) && p.date < jour(m - 1, 1)).map(p => ({ p, s: 1 })),
+    ...L.filter(p => p.date >= jour(m, -2)).map(p => ({ p, s: -1 }))].slice(0, 14);
+  const dn = b.n - L.length, dt = cents(b.total) - L.reduce((a, p) => a + cents(p.carte), 0);
+  let best = null;
+  for (let k = 0; k < 1 << mobiles.length; k++) {
+    const q = mobiles.filter((_, i) => k >> i & 1);
+    if (best && q.length >= best.length) continue;
+    if (q.reduce((a, x) => a + x.s, 0) === dn && q.reduce((a, x) => a + x.s * cents(x.p.carte), 0) === dt) best = q;
+  }
+  const avant = (best || []).filter(x => x.s > 0).map(x => x.p), apres = (best || []).filter(x => x.s < 0).map(x => x.p);
+  return { ok: !!best, avant, apres, L: [...avant, ...L.filter(p => !apres.includes(p))] };
+}
 export function repartitBanque(b, pays) {
-  const L = pays.filter(p => !parLecteur(p) && Number(p.carte) > 0 && String(p.date).startsWith(b.mois)).sort((x, y) => x.id < y.id ? -1 : 1);
+  const { ok, avant, apres, L } = paiementsDuRecap(b, pays.filter(p => !parLecteur(p) && Number(p.carte) > 0 && p.date)); L.sort((x, y) => x.id < y.id ? -1 : 1);
   const parts = new Map(); let cumul = 0, fait = 0;
   for (const p of L) { cumul += Number(p.carte); const f = r2(r2(cumul * b.frais / b.total) - fait); parts.set(p.id, f); fait = r2(fait + f); }
-  return { parts, n: L.length, total: r2(cumul), reparti: fait, ok: L.length === b.n && Math.abs(cumul - b.total) < 0.005 };
+  return { parts, n: L.length, total: r2(cumul), reparti: fait, ok, avant, apres };
 }
 /* Catégorie de caisse d'un paiement eviivo */
 export function caisseCat(meth) {
@@ -248,7 +265,7 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
   const lien = rapprocheSumup(txs, tous), majPays = [], change = new Set(lien.keys());
   tous = tous.map(p => lien.has(p.id) ? { ...p, sumup: lien.get(p.id).ref, frais: lien.get(p.id).frais } : p);
   for (const b of banques) {
-    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok });
+    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok, avant: R.avant, apres: R.apres });
     tous = tous.map(p => { const f = R.parts.get(p.id); if (f == null || p.frais === f) return p; change.add(p.id); return { ...p, frais: f }; });
   }
   if (change.size) {
