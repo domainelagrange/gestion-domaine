@@ -8,7 +8,7 @@
 -- 2 h 30 (deux créneaux qui se suivent, supplément 20 €/pers. sur place) : seulement sur demande. Le client réserve 1 h
 -- et coche « demande150 » ; la gestion passe la réservation en 2 h 30 depuis l'appli.
 -- Mails au client (fonction mail-spa, boîte contact@la-grange.alsace) : confirmation, modification, annulation,
--- rappel 30 min avant (tâche pg_cron toutes les 5 minutes).
+-- rappel 30 min avant ; mail de rappel à l'équipe 1 h avant (tâche pg_cron toutes les 5 minutes).
 -- Données : records, collection « spa_creneaux » :
 --   type « client » : réservation d'un client (date, h1, h2, ch, nom, email, tel, n, temp, duree, token, statut ok|annule)
 --   type « ferme »  : créneau ou journée fermé(e) à la main dans l'appli
@@ -166,20 +166,21 @@ drop trigger if exists records_notify_spa on public.records;
 create trigger records_notify_spa after insert or update on public.records
   for each row execute function public.notify_spa();
 
--- Rappel 30 min avant : toutes les 5 minutes, mail-spa envoie les rappels dus (une seule fois par réservation)
+-- Rappels (équipe 1 h avant, client 30 min avant) : toutes les 5 minutes, mail-spa envoie les rappels dus, une seule fois chacun
 create extension if not exists pg_cron;
 create or replace function public.spa_rappels() returns void
 language plpgsql security definer set search_path = public as $$
-declare k text;
+declare k text; m int := extract(hour from public.spa_maintenant())::int * 60 + extract(minute from public.spa_maintenant())::int;
 begin
   select decrypted_secret into k from vault.decrypted_secrets where name = 'push_key';
   if k is null then return; end if;
-  -- rien à faire s'il n'y a pas de réservation aujourd'hui dans les 40 prochaines minutes sans rappel
+  -- rien à faire s'il n'y a aucun rappel dû : équipe (60 min avant, créneau pas encore rappelé) ou client (40 min, sans rappel)
   if not exists (select 1 from public.records
                   where col = 'spa_creneaux' and data->>'type' = 'client' and coalesce(data->>'statut', 'ok') <> 'annule'
-                    and data->>'rappelLe' is null and data->>'date' = to_char(public.spa_maintenant(), 'YYYY-MM-DD')
-                    and public.spa_min(data->>'h1') between extract(hour from public.spa_maintenant())::int * 60 + extract(minute from public.spa_maintenant())::int
-                                                       and extract(hour from public.spa_maintenant())::int * 60 + extract(minute from public.spa_maintenant())::int + 40)
+                    and data->>'date' = to_char(public.spa_maintenant(), 'YYYY-MM-DD')
+                    and ((public.spa_min(data->>'h1') between m and m + 60
+                          and data->>'rappelEquipe' is distinct from (data->>'date') || 'T' || (data->>'h1'))
+                      or (public.spa_min(data->>'h1') between m and m + 40 and data->>'rappelLe' is null)))
   then return; end if;
   perform net.http_post(
     url := 'https://vfynbidhiuohprbkgebp.supabase.co/functions/v1/mail-spa',

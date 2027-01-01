@@ -1,6 +1,6 @@
 // Mails aux clients de l'espace détente (appelée par la base, voir supabase/espace-detente.sql) :
 //   { quoi: "confirmation" | "modification" | "annulation", id }  -> un mail pour cette réservation
-//   { quoi: "rappels" }                                           -> rappels 30 min avant (tâche toutes les 5 minutes)
+//   { quoi: "rappels" }                                           -> rappels dus (tâche toutes les 5 minutes) : équipe 1 h avant, client 30 min avant
 // Envoi par Gmail (voir plus bas), réponses vers contact@la-grange.alsace.
 // Nouvelle réservation ou annulation par le client : un mail récapitulatif part aussi vers la boîte de l'équipe.
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -9,17 +9,19 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const FROM = "contact@la-grange.alsace";
 const PAGE = "https://domainelagrange.github.io/gestion-domaine/espace-detente.html";
-const RAPPEL_MIN = 30;
+const RAPPEL_MIN = 30, RAPPEL_EQUIPE_MIN = 60;
 /* Envoi par Gmail (boîte lagrange.ungersheim, mot de passe d'application : secret GMAIL_APP_PASS), réponses vers contact@.
    Le SMTP OVH accepte les mails automatiques puis les retient sans prévenir (constaté le 13/12/2026) : il ne sert que si GMAIL_APP_PASS est absent. */
 const GMAIL = "lagrange.ungersheim@gmail.com", GPASS = (Deno.env.get("GMAIL_APP_PASS") || "").replace(/\s/g, "");
 const SENDER = GPASS ? GMAIL : FROM, EQUIPE = GPASS ? GMAIL : FROM;
+/* Rappel 1 h avant : sur contact@, et aussi en direct dans la boîte Gmail, car Gmail peut masquer la copie redirigée d'un mail qu'il a lui-même envoyé */
+const EQUIPE_RAPPEL = [...new Set([FROM, EQUIPE])];
 const smtp = GPASS
   ? nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: GMAIL, pass: GPASS } })
   : nodemailer.createTransport({ host: "ssl0.ovh.net", port: 465, secure: true, auth: { user: FROM, pass: Deno.env.get("SMTP_PASS") || "" } });
 
 type R = { date: string; h1: string; h2: string; duree?: number; ch: string; nom: string; email: string; n: number; temp?: string; supp?: number;
-  demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string; tel?: string; note?: string; annulePar?: string };
+  demande150?: boolean; token: string; lang?: string; statut?: string; rappelLe?: string; rappelEquipe?: string; tel?: string; note?: string; annulePar?: string };
 type L = "fr" | "de" | "en" | "it" | "es" | "nl";
 const CH: Record<string, string> = { Auto: "Automobile", Train: "Train", Textile: "Textile", Jouet: "Jouet", Onirique: "L'Onirique" };
 const LOC = { fr: "fr-FR", de: "de-DE", en: "en-GB", it: "it-IT", es: "es-ES", nl: "nl-NL" };
@@ -114,17 +116,25 @@ function mail(r: R, quoi: "confirmation" | "modification" | "annulation" | "rapp
   return { from: `Domaine La Grange <${SENDER}>`, replyTo: FROM, to: r.email, subject: sujet, text, html };
 }
 /* récapitulatif pour l'équipe (en français) */
-function mailEquipe(r: R, quoi: "confirmation" | "annulation") {
+function mailEquipe(r: R, quoi: "confirmation" | "annulation" | "rappel") {
   const jour = new Date(r.date + "T12:00:00Z").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const lignes: [string, string][] = [["Quand", `${jour}, ${r.h1.replace(":", "h")}–${r.h2.replace(":", "h")}`], ["Chambre", CH[r.ch] || r.ch], ["Client", r.nom],
-    ["Personnes", String(r.n)], ["Téléphone", r.tel || "—"], ["Mail", r.email], ["Sauna", r.temp === "non" ? "pas de sauna" : (r.temp || "—") + " °C"]];
+    ["Personnes", String(r.n)], ["Téléphone", r.tel || "—"], ["Mail", r.email || "—"], ["Sauna", r.temp === "non" ? "pas de sauna" : (r.temp || "—") + " °C"]];
   if (r.demande150 && !r.supp) lignes.push(["Demande", "souhaite 2 h 30 : à confirmer (« Passer en 2 h 30 » dans l'appli)"]);
+  if (r.supp) lignes.push(["Supplément 2 h 30", `${r.supp} €, à encaisser sur place`]);
   if (r.note) lignes.push(["Petit mot", r.note]);
-  const sujet = (quoi === "confirmation" ? "Nouvelle réservation espace détente" : "Annulation par le client · espace détente") + ` · ${jour} ${r.h1.replace(":", "h")} · ${CH[r.ch] || r.ch}`;
+  const sujet = quoi === "rappel" ? `Rappel espace détente · aujourd'hui ${r.h1.replace(":", "h")} · ${CH[r.ch] || r.ch}` : (quoi === "confirmation" ? "Nouvelle réservation espace détente" : "Annulation par le client · espace détente") + ` · ${jour} ${r.h1.replace(":", "h")} · ${CH[r.ch] || r.ch}`;
   const app = "https://domainelagrange.github.io/gestion-domaine/#dayspa";
-  return { from: `Domaine La Grange <${SENDER}>`, to: EQUIPE, replyTo: r.email, subject: sujet,
+  return { from: `Domaine La Grange <${SENDER}>`, to: quoi === "rappel" ? EQUIPE_RAPPEL : EQUIPE, replyTo: r.email || undefined, subject: sujet,
     text: [...lignes.map(([a, b]) => `${a} : ${b}`), "", `Ouvrir le calendrier : ${app}`].join("\n"),
     html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#2A211B"><table style="border-collapse:collapse">${lignes.map(([a, b]) => `<tr><td style="padding:4px 14px 4px 0;color:#6E6157">${esc(a)}</td><td style="padding:4px 0;font-weight:bold">${esc(b)}</td></tr>`).join("")}</table><p><a href="${app}" style="color:#8A5F42">Ouvrir le calendrier</a></p></div>` };
+}
+/* rappel à l'équipe : on note le créneau rappelé (et non l'heure d'envoi), pour qu'un créneau déplacé soit rappelé à nouveau */
+const creneau = (r: R) => `${r.date}T${r.h1}`;
+async function rappelEquipe(id: string, r: R) {
+  await smtp.sendMail(mailEquipe(r, "rappel"));
+  const { data } = await sb.from("records").select("data").eq("id", id).single();
+  if (data) await sb.from("records").update({ data: { ...data.data, rappelEquipe: creneau(r) } }).eq("id", id);
 }
 /* compte rendu du serveur SMTP (renvoyé à la base, visible dans net._http_response) */
 const trace: string[] = [];
@@ -147,14 +157,18 @@ Deno.serve(async (req) => {
   const { quoi, id } = await req.json();
   try {
     if (quoi === "rappels") {
-      const n = nowParis(), sent: string[] = [];
+      const n = nowParis(), sent: string[] = [], equipe: string[] = [];
       const { data } = await sb.from("records").select("id,data").eq("col", "spa_creneaux").eq("data->>type", "client").eq("data->>date", n.date);
       for (const row of data || []) {
         const r = row.data as R, dans = mn(r.h1) - n.min;
-        if (r.statut === "annule" || r.rappelLe || dans < 0 || dans > RAPPEL_MIN) continue;
+        if (r.statut === "annule" || dans < 0) continue;
+        if (dans <= RAPPEL_EQUIPE_MIN && r.rappelEquipe !== creneau(r)) {
+          try { await rappelEquipe(row.id, r); equipe.push(row.id); } catch (e) { console.error("rappel équipe", row.id, (e as Error).message); }
+        }
+        if (r.rappelLe || dans > RAPPEL_MIN) continue;
         try { if (await envoyer(row.id, r, "rappel")) sent.push(row.id); } catch (e) { console.error("rappel", row.id, (e as Error).message); }
       }
-      return Response.json({ sent });
+      return Response.json({ sent, equipe });
     }
     const { data } = await sb.from("records").select("data").eq("id", id).eq("col", "spa_creneaux").single();
     if (!data || !["confirmation", "modification", "annulation"].includes(quoi)) return new Response("rien");
