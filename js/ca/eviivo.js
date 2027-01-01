@@ -135,7 +135,8 @@ export function parseSumup(rows, det) {
 }
 /* Rattache les transactions SumUp aux paiements « par lecteur » d'eviivo : même montant, puis l'heure la plus proche
    (eviivo est rempli dans la foulée). Un paiement noté sans heure (00:00) se compare au jour. À plus de 2 h, et jusqu'à
-   3 jours, on ne rattache que s'il n'y a qu'une possibilité. Retourne Map(id du paiement -> transaction). */
+   3 jours, on ne rattache que s'il n'y a qu'une possibilité. Un client qui règle plusieurs réservations d'un coup : la
+   transaction est partagée entre les paiements notés au même moment. Retourne Map(id du paiement -> { ref, frais }). */
 export function rapprocheSumup(txs, pays) {
   const t = x => Date.parse(`${x.date}T${x.heure || "00:00"}:00Z`) / 6e4, pris = new Set(pays.map(p => p.sumup).filter(Boolean));
   const T = [...new Map(txs.map(x => [x.ref, x])).values()].filter(x => !pris.has(x.ref)), L = pays.filter(p => !p.sumup && Number(p.carte) > 0 && parLecteur(p));
@@ -149,6 +150,19 @@ export function rapprocheSumup(txs, pays) {
   paires.sort((a, b) => a.ecart - b.ecart).filter(q => q.ecart <= 120).forEach(q => { if (libre(q)) prend(q); });
   const reste = paires.filter(libre);
   reste.filter(q => reste.filter(o => o.p === q.p || o.x === q.x).length === 1).forEach(prend);
+  /* plusieurs réservations réglées en une fois : 2 à 4 paiements notés au même moment (5 min, ou sans heure le même jour) */
+  const seuls = L.filter(p => !lien.has(p.id)), groupes = [];
+  const memeMoment = (a, b) => a.date === b.date && (!a.heure || a.heure === "00:00" ? !b.heure || b.heure === "00:00" : b.heure !== "00:00" && Math.abs(t(a) - t(b)) <= 5);
+  const combine = (g, i) => { if (g.length > 1) groupes.push(g); if (g.length < 4) for (let j = i; j < seuls.length; j++) if (g.every(p => memeMoment(p, seuls[j]))) combine([...g, seuls[j]], j + 1); };
+  combine([], 0);
+  for (const g of groupes.sort((a, b) => b.length - a.length)) {
+    if (g.some(p => lien.has(p.id))) continue;
+    const total = r2(g.reduce((a, p) => a + Number(p.carte), 0)), sansHeure = !g[0].heure || g[0].heure === "00:00";
+    const C = T.filter(x => !vu.has(x.ref) && Math.abs(x.montant - total) < 0.005 && (sansHeure ? x.date === g[0].date : Math.abs(t(x) - t(g[0])) <= 120));
+    if (C.length !== 1) continue;
+    let cumul = 0, fait = 0; vu.add(C[0].ref);
+    for (const p of g) { cumul += Number(p.carte); const f = r2(r2(cumul * C[0].frais / total) - fait); fait = r2(fait + f); lien.set(p.id, { ref: C[0].ref, frais: f }); }
+  }
   return lien;
 }
 /* Récapitulatif mensuel des frais d'encaissement de la banque (texte du PDF, morceaux séparés par « | ») : la ligne TOTAL
@@ -274,8 +288,11 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
   const idx = indexPaiements(tous);
   if (txs.length) {
     const refs = new Set(txs.map(x => x.ref)), jours = txs.map(x => x.date).sort();
-    stats.sumupRattaches = tous.filter(p => refs.has(p.sumup)).length;
-    stats.sumupAbsents = [...new Set(tous.filter(p => parLecteur(p) && Number(p.carte) > 0 && !p.sumup && p.date >= jours[0] && p.date <= jours.at(-1)).map(p => p.resa))];
+    stats.sumupRattaches = new Set(tous.map(p => p.sumup).filter(x => refs.has(x))).size;
+    stats.sumupAbsents = [...new Set(tous.filter(p => parLecteur(p) && Number(p.carte) > 0 && !p.sumup && p.date >= jours[0] && p.date <= jours.at(-1)).map(p => p.resa))].map(id => {
+      const l = tous.filter(p => p.resa === id && parLecteur(p) && Number(p.carte) > 0 && !p.sumup), s = work.get(id) || existing.get(id);
+      return { id, client: s?.client || "", date: l[0].date, montant: r2(l.reduce((a, p) => a + Number(p.carte), 0)) };
+    });
     /* frais saisis à la main qui ne correspondent pas à SumUp : signalés, jamais modifiés */
     for (const [id, l] of idx) {
       const s = work.get(id) || existing.get(id), ps = l.filter(p => Number(p.carte)), saisi = parseNum(s?.m?.fraisCarte);
