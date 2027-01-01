@@ -135,7 +135,7 @@ export function parseSumup(rows, det) {
 }
 /* Rattache les transactions SumUp aux paiements « par lecteur » d'eviivo : même montant, puis l'heure la plus proche
    (eviivo est rempli dans la foulée). Un paiement noté sans heure (00:00) se compare au jour. À plus de 2 h, et jusqu'à
-   3 jours, on ne rattache que s'il n'y a qu'une possibilité. Un client qui règle plusieurs réservations d'un coup : la
+   3 jours, on ne rattache que s'il n'y a qu'une possibilité, ou le même jour si les frais sont identiques. Un client qui règle plusieurs réservations d'un coup : la
    transaction est partagée entre les paiements notés au même moment. Retourne Map(id du paiement -> { ref, frais }). */
 export function rapprocheSumup(txs, pays) {
   const t = x => Date.parse(`${x.date}T${x.heure || "00:00"}:00Z`) / 6e4, pris = new Set(pays.map(p => p.sumup).filter(Boolean));
@@ -150,6 +150,8 @@ export function rapprocheSumup(txs, pays) {
   paires.sort((a, b) => a.ecart - b.ecart).filter(q => q.ecart <= 120).forEach(q => { if (libre(q)) prend(q); });
   const reste = paires.filter(libre);
   reste.filter(q => reste.filter(o => o.p === q.p || o.x === q.x).length === 1).forEach(prend);
+  /* plusieurs possibilités (deux clients, même montant, notés plus tard dans la journée) : sans conséquence si les frais sont les mêmes */
+  reste.filter(q => q.p.date === q.x.date && reste.every(o => (o.p !== q.p && o.x !== q.x) || o.x.frais === q.x.frais)).forEach(q => { if (libre(q)) prend(q); });
   /* plusieurs réservations réglées en une fois : 2 à 4 paiements notés au même moment (5 min, ou sans heure le même jour) */
   const seuls = L.filter(p => !lien.has(p.id)), groupes = [];
   const memeMoment = (a, b) => a.date === b.date && (!a.heure || a.heure === "00:00" ? !b.heure || b.heure === "00:00" : b.heure !== "00:00" && Math.abs(t(a) - t(b)) <= 5);
