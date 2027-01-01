@@ -21,7 +21,7 @@ export async function facturesPDF(docs) {
   pdf.addFileToVFS("r.ttf", reg); pdf.addFont("r.ttf", "Roboto", "normal");
   pdf.addFileToVFS("m.ttf", med); pdf.addFont("m.ttf", "Roboto", "bold");
   pdf.setProperties({ title: docs.length === 1 ? `${docs[0].type === "avoir" ? "Avoir" : "Facture"} | ${docs[0].numero}` : "Factures", author: SOCIETE.nom });
-  docs.forEach((d, i) => { if (i) pdf.addPage(); const g = d.modele === "grange", logo = g ? grange : domaine; DY = g ? 13.4 : 0; page1(pdf, d, logo); pdf.addPage(); page2(pdf, d, logo); });
+  docs.forEach((d, i) => { if (i) pdf.addPage(); const g = d.modele === "grange", logo = g ? grange : domaine; DY = g ? 13.4 : 0; page1(pdf, d, logo); if (d.essai) filigrane(pdf); pdf.addPage(); page2(pdf, d, logo); if (d.essai) filigrane(pdf); });
   DY = 0; return pdf;
 }
 
@@ -38,6 +38,8 @@ function entete(pdf, logo) {
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(10.42); pdf.setTextColor(...TETE);
   pdf.text(DY ? SOCIETE.telPied : SOCIETE.tel, 297.4, 88.5 + DY, { align: "center" }); pdf.text(SOCIETE.mail, 297.4, 98.9 + DY, { align: "center" });
 }
+/* Essai : sans valeur, impossible à confondre avec une vraie facture */
+function filigrane(pdf) { pdf.setFont("helvetica", "bold"); pdf.setFontSize(110); pdf.setTextColor(238, 205, 196); pdf.text("ESSAI", 190, 790, { angle: 30 }); }
 function pied(pdf, d, y, page) {
   const o = { sz: 7.44, c: PIED, al: "center" };
   ecrire(pdf, `${d.etab}${page === 1 ? "," : ""} ${SOCIETE.adresse}`, 297.7, y, o);

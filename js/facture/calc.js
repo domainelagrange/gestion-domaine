@@ -4,7 +4,8 @@
 
   Sur la réservation (collection « sejours »), champ fa = informations de facturation saisies dans la fiche :
     { nom, prenom, civ, societe, pays, adresse, extra (libellé du supplément), extraTva, eviivo (N° de la facture déjà faite dans eviivo) }
-  Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej, date, doc } ; doc = contenu figé du PDF.
+  Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej, date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
+  Tant qu'une facture n'est pas marquée envoyée au client (envoyeeLe), on peut la rééditer sous le même numéro ; ensuite elle est figée.
 */
 import { calc, r2 } from "../ca/calc.js";
 import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
@@ -139,6 +140,15 @@ const CLE = n => String(n).padStart(6, "0");
 export function numeroter(factures, pieces, date, prefixe = DEF_FACT.prefixe) {
   let n = factures.reduce((m, f) => Math.max(m, f.n || 0), 0);
   return pieces.map(p => { n++; const numero = prefixe + String(n).padStart(5, "0"); return { id: "fa-" + CLE(n), data: { n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
+}
+/* Même contenu ? (la base range les clés dans un autre ordre) */
+const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+export const differe = (f, doc) => JSON.stringify(canon(f.doc)) !== JSON.stringify(canon({ ...doc, numero: f.numero, date: f.date, type: f.type }));
+/* Facture corrigée : même numéro, même date, contenu repris de la fiche ; les dates de correction sont gardées */
+export function corriger(f, doc, le) {
+  if (f.type !== "facture" || f.envoyeeLe) throw new Error(`la facture ${f.numero} a été envoyée : il faut un avoir`);
+  const { id, owner, ...d } = f;
+  return { ...d, corrections: [...(f.corrections || []), le], doc: { ...doc, numero: f.numero, date: f.date, type: f.type } };
 }
 /* Avoir qui annule entièrement une facture */
 export function avoirDe(f) {
