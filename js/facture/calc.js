@@ -114,7 +114,8 @@ function solder(pays, ttc, alertes) {
 }
 const nomClient = c => ({ nom: [c.civ, c.prenom, c.nom].filter(Boolean).join(" "), nomF: c.nom, prenom: c.prenom, societe: c.societe });
 
-/* Canal où la plateforme encaisse : Airbnb encaisse tout (taxe de séjour comprise), les autres l'hébergement seul */
+/* Canal où la plateforme encaisse : Airbnb et Agoda encaissent tout (taxe de séjour comprise), les autres l'hébergement seul */
+const AGENCE_TOUT = ["Airbnb", "Agoda"];
 const SANS_AGENCE = ["Site web", "Direct", "Autre", ""];
 
 /*
@@ -184,14 +185,14 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
   const pays = paiements.map(p => ({ date: p.date, desc: [p.meth, p.desc].map(txt).filter(Boolean).join(" - "), montant: -r2(p.carte || p.caisse || 0) })).filter(p => p.montant);
   const reste = r2(totaux.ttc + pays.reduce((t, p) => t + p.montant, 0));
   if (!SANS_AGENCE.includes(s.canal || "") && reste > 0) {
-    const ag = s.canal === "Airbnb" ? reste : Math.min(reste, lignes[0].ttc);
+    const ag = AGENCE_TOUT.includes(s.canal) ? reste : Math.min(reste, lignes[0].ttc);
     pays.push({ date: s.resaLe || s.arr, desc: "Payé via une Agence en ligne *", montant: -r2(ag) });
   }
   const { paye, solde } = solder(pays, totaux.ttc, alertes);
   if (f.extraTva == null && m.tva != null && m.tva !== "" && Math.abs(c.tva - totaux.tva) > 0.03) alertes.push("TVA corrigée à la main dans la fiche : la facture applique le taux normal");
 
   return { manque, alertes, supp, extraAuto, gite, client,
-    doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: gite ? lignesAdresse(client.adresse).join("\n") : "", pays: client.pays },
+    doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: lignesAdresse(client.adresse).join("\n"), pays: client.pays },
       resa: s.id, ref: s.refAchat || "", arr: s.arr, dep: s.dep, lignes, totaux, recap, paiements: pays, paye, solde } };
 }
 
