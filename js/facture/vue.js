@@ -70,13 +70,14 @@ export function drawFactures(ctx, P, el) {
       <div class="grid3">${P.ents.map(e => `<label class="f">Taxe de séjour eviivo, ${esc(e.nom)} (€ par adulte et nuit)<input type="text" inputmode="decimal" data-fad="taxe:${esc(e.id)}" value="${esc(String(c.taxeEviivo?.[e.id] ?? DEF_FACT.taxeEviivo[e.id] ?? "").replace(".", ","))}"></label>`).join("")}
         <label class="f">Tarifs valables pour les réservations prises à partir du<input type="date" data-fad="taxeDu" value="${esc(c.taxeDu || DEF_FACT.taxeDu)}"></label></div>
       <p class="muted small" style="margin:0">Avant cette date : 2,42 € pour les gîtes et 0,88 € pour les chambres.</p>
+      <label class="f">Suppléments des séjours à 20 % de TVA (mots séparés par des virgules ; les autres sont à 10 %)<input type="text" data-fad="tva20" maxlength="300" value="${esc(c.tva20 ?? DEF_FACT.tva20)}"></label>
       <label class="f">TVA des bons cadeaux « prestation » (à confirmer avec le comptable)<select data-fad="bonPresta"><option value="">Le jour du Day Spa : le bon est un moyen de paiement</option><option value="vente" ${c.bonPresta === "vente" ? "selected" : ""}>À la vente du bon : il est déduit de la facture du Day Spa</option></select></label>
       ${Object.keys(DEF_FACT.desc).map(k => `<label class="f">Description : ${esc(P.ents.find(e => e.id === k)?.nom || P.ents.flatMap(e => e.chambres || []).find(x => x.id === k)?.nom || { express: "Day Spa Express", relaxation: "Day Spa Relaxation", detente: "Day Spa Détente", privilege: "Day Spa Privilège" }[k] || "L'Inspiration en gîte entier")}<input type="text" data-fad="${k}" maxlength="120" value="${esc(desc[k])}"></label>`).join("")}</div></details>`;
 }
 
 export async function changeFacture(ctx, t) {
   const c = sans(cfg(ctx.store)), v = t.value.trim(), k = t.dataset.fad;
-  if (k === "prefixe" || k === "bonPresta" || k === "taxeDu") c[k] = v;
+  if (k === "prefixe" || k === "bonPresta" || k === "taxeDu" || k === "tva20") c[k] = v;
   else if (k.startsWith("taxe:")) { const e = k.slice(5), x = parseFloat(v.replace(",", ".")); c.taxeEviivo = { ...(c.taxeEviivo || {}) }; if (x >= 0) c.taxeEviivo[e] = x; else delete c.taxeEviivo[e]; }
   else { c.desc = { ...(c.desc || {}) }; if (v) c.desc[k] = v; else delete c.desc[k]; }
   try { await ctx.store.put(COL_PAR, "ca:factures", c); toast("Réglage enregistré"); } catch (e) { toast("Erreur : " + e.message); }
@@ -96,6 +97,7 @@ export function champsFacture(ctx, P, s) {
       <label class="f">Déjà facturé dans eviivo, N°<input type="text" id="faEviivo" maxlength="40" value="${v(f.eviivo)}"></label>
     </div>
     ${r.p.gite ? `<label class="f">Adresse complète<textarea id="faAdr" rows="2" maxlength="300" placeholder="${v(a.adresse || "N° et rue, code postal, ville")}">${v(f.adresse)}</textarea></label>` : ""}
+    ${s.charges?.length ? `<p class="muted small" style="margin:0">Suppléments et remises lus dans eviivo : ${s.charges.map(x => `${esc(x.nom)} ${eur(x.ttc)} (${dateShort(x.date)})`).join(" · ")}</p>` : ""}
     ${r.p.supp ? `<div class="grid3"><label class="f">${r.p.supp < 0 ? "Remise" : "Supplément"} de ${eur(Math.abs(r.p.supp))} : libellé<input type="text" id="faExtra" maxlength="120" value="${v(f.extra)}" placeholder="${v(r.p.extraAuto || "30 minutes accès espace détente…")}"></label>
       <label class="f">TVA<select id="faTva">${[["", "10 %"], ["0.2", "20 %"]].map(([k, l]) => `<option value="${k}" ${String(f.extraTva ?? "") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>` : ""}`;
 }
