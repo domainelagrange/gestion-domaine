@@ -144,7 +144,7 @@ export function parseClients(rows, det) {
   const per = rows.slice(0, det.header).flat().map(x => String(x ?? "").match(/\d{1,2}-[^\s-]+-\d{4}/g)).find(x => x?.length >= 2) || [];
   const map = new Map(), doubles = new Set(); let lignes = 0;
   for (const r of rows.slice(det.header + 1)) {
-    const v = i => i < 0 ? "" : String(r[i] ?? "").replace(/,?\s*\bN\/A\b/gi, "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const v = i => i < 0 ? "" : String(r[i] ?? "").replace(/,?\s*\bN\/A\b/gi, "").replace(/\s+/g, " ").trim().replace(/[\s,;]+$/, "").slice(0, 120);
     const nom = [v(I.prenom), v(I.nom)].filter(Boolean).join(" "), k = cleNom(nom); if (!v(I.nom) || !k.includes(" ")) continue;
     lignes++;
     const ville = [v(I.cp), v(I.ville)].filter(Boolean).join(" "), rue = rues.map(v).filter(Boolean), civ = strip(v(I.civ)).replace(/\./g, "");

@@ -222,7 +222,6 @@ export function preparerSpa(r, { P, bons = [], cfg = {} }) {
   for (const p of recus) { const m = +p.montant || 0; if (!m) continue; if (p.bonCode) note(p.bonCode, m, p.date); else pays.push({ date: p.date, desc: [MODE_SPA[p.mode] || txt(p.mode), QUOI[p.quoi]].filter(Boolean).join(" - "), montant: -r2(m) }); }
   if (!recus.length && +r.partBon) note(r.bonCode || "", +r.partBon, r.date); // anciens Day Spa repris du tableau
   if (!client.nom) manque.push("nom");
-  if (!client.prenom) manque.push("prénom");
   const lieu = estGrange(r.f) ? "La Grange Ungersheim" : "L'Inspiration", n = +r.n || 1, parPers = !estGrange(r.f), lib = { ...DEF_FACT.desc, ...(cfg.desc || {}) }[r.f] || "Day Spa";
   const lignes = [ligne({ dates: [r.date], chambre: lieu, desc: `${lib}, ${nb(n, "personne")}`, qte: parPers ? n : 1 }, total, taux)];
   let libre = total;
