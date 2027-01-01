@@ -12,7 +12,7 @@ export { caParMois };
 
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const MC = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
-const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["factures", "Factures"], ["remp", "Remplissage"], ["caisse", "Caisse"], ["import", "Importer eviivo"], ["reglages", "Réglages"]];
+const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["remp", "Remplissage"], ["caisse", "Caisse"], ["reglages", "Réglages"]];
 const pct = x => x == null || !isFinite(x) ? "—" : Math.round(x * 100) + " %";
 const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10).toLocaleString("fr-FR") + " %";
 const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
@@ -21,7 +21,7 @@ const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
 let ctx, root, st, P;
 /* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
 const RO = () => ctx.store.readOnly;
-const vues = () => RO() ? VUES.filter(([k]) => k !== "import" && k !== "factures") : VUES;
+const vues = () => ctx.seul ? [[ctx.seul]] : VUES; // « seul » : onglets Factures et Importer eviivo du menu
 const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj", "objReprise"]);
 function lectureSeule(el) {
   if (!RO() || !el) return;
@@ -35,11 +35,11 @@ export default {
   mount(el, c) {
     ctx = c; root = el;
     const y = new Date().getFullYear();
-    st = { vue: "tdb", year: y, ent: "grange", resYear: String(y), q: "", filtre: "tout", f: { du: "", au: "", canal: "", ch: "" }, fOpen: false, sort: ["arr", 1], detEnt: "grange", imp: null, editing: null };
+    st = { vue: ctx.seul || "tdb", year: y, ent: "grange", resYear: String(y), q: "", filtre: "tout", f: { du: "", au: "", canal: "", ch: "" }, fOpen: false, sort: ["arr", 1], detEnt: "grange", imp: null, editing: null };
     el.innerHTML = `
-      <div class="page-head"><div><h1>Chiffre d'affaires</h1><p class="sub">Hébergements (exports eviivo), Day Spa et bons cadeaux de l'appli.</p></div>
+      <div class="page-head"><div>${ctx.seul ? `<h1>${ctx.titre}</h1><p class="sub">${ctx.sous}</p>` : `<h1>Chiffre d'affaires</h1><p class="sub">Hébergements (exports eviivo), Day Spa et bons cadeaux de l'appli.</p>`}</div>
         <div class="mnav" id="caNav"><button class="iconbtn" data-act="y" data-d="-1" aria-label="Année précédente">‹</button><span class="lbl" id="caY"></span><button class="iconbtn" data-act="y" data-d="1" aria-label="Année suivante">›</button></div></div>
-      <div class="subtabs" id="caTabs">${vues().map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
+      <div class="subtabs" id="caTabs" ${ctx.seul ? "hidden" : ""}>${vues().map(([k, l]) => `<button data-act="vue" data-k="${k}">${l}</button>`).join("")}</div>
       <div id="caV" style="margin-top:18px"></div>
       <dialog id="caDlg"></dialog><dialog id="caTx"></dialog><dialog id="caPer"></dialog>`;
     el.addEventListener("click", onClick);
@@ -64,7 +64,7 @@ function draw() {
   $("#caY").textContent = st.year;
   $("#caNav").hidden = !["tdb", "remp", "caisse"].includes(st.vue);
   root.querySelectorAll("#caTabs button").forEach(b => b.setAttribute("aria-current", b.dataset.k === st.vue ? "page" : "false"));
-  if (!vues().some(([k]) => k === st.vue)) st.vue = "tdb";
+  if (!vues().some(([k]) => k === st.vue)) st.vue = vues()[0][0];
   ({ tdb: drawTdb, resas: drawResas, factures: () => drawFactures(ctx, P, $("#caV")), remp: drawRemp, caisse: drawCaisse, import: drawImport, reglages: drawReglages })[st.vue]();
   lectureSeule($("#caV"));
 }
@@ -171,7 +171,7 @@ function drawResas() {
       <button class="btn ghost sm" data-act="exportCsv">Exporter (tableur)</button>
       <button class="btn ghost sm" data-act="taxeOpen">Rapport taxe de séjour</button>
       <button class="btn ghost sm" data-act="perOpen">CA TTC d'une période</button>
-      ${RO() ? "" : `<button class="btn ghost sm" data-act="vue" data-k="factures">Factures du mois</button>`}
+      ${RO() ? "" : `<button class="btn ghost sm" data-act="versFactures">Factures du mois</button>`}
     </div>
     ${st.fOpen ? `<div class="card filtres">
       <label class="f">Arrivée du<input type="date" id="fDu" value="${esc(F.du)}"></label>
@@ -756,6 +756,7 @@ async function onClick(e) {
   if (RO() && ECRITURE.has(a)) return;
   if (a.startsWith("fa-")) return clicFacture(ctx, P, a, b);
   switch (a) {
+    case "versFactures": ctx.go("factures"); break;
     case "vue": st.vue = b.dataset.k; draw(); break;
     case "y": st.year += +b.dataset.d; draw(); break;
     case "ent": st.ent = b.dataset.k; draw(); break;
