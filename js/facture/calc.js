@@ -13,7 +13,7 @@ import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
 
 export const COL_FA = "factures";
 export const DEF_FACT = {
-  prefixe: "DLG-", debut: "2027-01", // premier mois facturé par l'appli : avant, les factures sont celles d'eviivo
+  prefixe: "DLG-", debut: "2027-01", double: "2026-12", // double = mois facturé à la fois dans eviivo et ici, pour comparer (suite DLG-2026, rien ne part au comptable) ; debut = l'appli seule
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
@@ -197,11 +197,13 @@ export function factureDe(factures, sejId) {
   return L[0]?.type === "facture" ? L[0] : null;
 }
 const CLE = n => String(n).padStart(6, "0");
-/* pieces = [{ sej, type, doc }] → fiches numérotées à la suite, sans trou, dans l'année de la date de facture */
+/* pieces = [{ sej, type, doc }] → fiches numérotées à la suite, sans trou, dans l'année de la date de facture (pièce.an : autre suite) */
 export function numeroter(factures, pieces, date, prefixe = DEF_FACT.prefixe) {
-  const an = date.slice(0, 4); let n = factures.reduce((m, f) => f.an === an ? Math.max(m, f.n || 0) : m, 0);
-  return pieces.map(p => { n++; const numero = `${prefixe}${an}-` + String(n).padStart(5, "0"); return { id: `fa-${an}-${CLE(n)}`, data: { an, n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
+  const der = {}; for (const f of factures) der[f.an] = Math.max(der[f.an] || 0, f.n || 0);
+  return pieces.map(p => { const an = p.an || date.slice(0, 4), n = der[an] = (der[an] || 0) + 1,  numero = `${prefixe}${an}-` + String(n).padStart(5, "0"); return { id: `fa-${an}-${CLE(n)}`, data: { an, n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
 }
+/* Mois facturé en double : sa propre suite, pour que 2027 commence bien à 00001 */
+export const serieDe = doc => doc.dep.slice(0, 7) < DEF_FACT.debut ? doc.dep.slice(0, 4) : undefined;
 /* Même contenu ? (la base range les clés dans un autre ordre) */
 const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
 export const differe = (f, doc) => JSON.stringify(canon(f.doc)) !== JSON.stringify(canon({ ...doc, numero: f.numero, date: f.date, type: f.type }));
@@ -214,7 +216,7 @@ export function corriger(f, doc, le) {
 /* Avoir qui annule entièrement une facture */
 export function avoirDe(f) {
   const neg = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" && ["pu", "ht", "tva", "ttc", "taxes"].includes(k) ? r2(-v) || 0 : v]));
-  return { type: "avoir", sej: f.sej, doc: { ...f.doc, annule: f.numero, lignes: f.doc.lignes.map(neg), totaux: neg(f.doc.totaux), recap: f.doc.recap.map(neg), paiements: [], paye: 0, solde: 0 } };
+  return { type: "avoir", sej: f.sej, an: serieDe(f.doc), doc: { ...f.doc, annule: f.numero, lignes: f.doc.lignes.map(neg), totaux: neg(f.doc.totaux), recap: f.doc.recap.map(neg), paiements: [], paye: 0, solde: 0 } };
 }
 /* « Facture NOM Prénom.pdf » ; si le nom est déjà pris dans le même lot, la date d'arrivée le distingue */
 export function nomFichier(d, pris = new Set()) {
