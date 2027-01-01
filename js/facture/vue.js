@@ -103,6 +103,7 @@ export function champsFacture(ctx, P, s) {
       <label class="f">Déjà facturé dans eviivo, N°<input type="text" id="faEviivo" maxlength="40" value="${v(f.eviivo)}"></label>
     </div>
     ${r.p.gite || a.adresse || f.adresse ? `<label class="f">Adresse${r.p.gite ? " complète" : ""}<textarea id="faAdr" rows="2" maxlength="300" placeholder="${v(a.adresse || "N° et rue, code postal, ville")}">${v(f.adresse)}</textarea></label>` : ""}
+    ${r.p.regle > 0 || r.p.doc.solde > 0.01 && s.dep <= todayS() ? `<label class="f" style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="faRegle" value="${r.p.regle > 0 ? r.p.regle : r.p.doc.solde}" ${r.p.regle > 0 ? "checked" : ""} style="width:auto">Reste de ${eur(r.p.regle > 0 ? r.p.regle : r.p.doc.solde)} déjà réglé (absent du rapport des paiements)</label>` : ""}
     ${s.charges?.length ? `<p class="muted small" style="margin:0">Suppléments et remises lus dans eviivo : ${s.charges.map(x => `${esc(x.nom)} ${eur(x.ttc)} (${dateShort(x.date)})`).join(" · ")}</p>` : ""}
     ${r.p.supp ? `<div class="grid3"><label class="f">${r.p.supp < 0 ? "Remise" : "Supplément"} de ${eur(Math.abs(r.p.supp))} : libellé<input type="text" id="faExtra" maxlength="120" value="${v(f.extra)}" placeholder="${v(r.p.extraAuto || "30 minutes accès espace détente…")}"></label>
       <label class="f">TVA<select id="faTva">${[["", "10 %"], ["0.2", "20 %"]].map(([k, l]) => `<option value="${k}" ${String(f.extraTva ?? "") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>` : ""}`;
@@ -112,6 +113,7 @@ export function lireChampsFacture(s) {
   const f = { ...(s.fa || {}) }, val = id => $("#" + id)?.value.trim();
   for (const [k, id] of [["nom", "faNom"], ["societe", "faSoc"], ["prenom", "faPrenom"], ["pays", "faPays"], ["eviivo", "faEviivo"], ["adresse", "faAdr"], ["extra", "faExtra"]]) { const x = val(id); if (x === undefined) continue; if (x) f[k] = x; else delete f[k]; }
   const civ = $("#faCiv").value; if (civ === "auto") delete f.civ; else f.civ = civ;
+  const rg = $("#faRegle"); if (rg) { if (rg.checked) f.regle = +rg.value; else delete f.regle; }
   if ($("#faTva")) { const t = $("#faTva").value; if (t) f.extraTva = +t; else delete f.extraTva; }
   return f;
 }

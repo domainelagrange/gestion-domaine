@@ -185,13 +185,18 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
   const pays = paiements.map(p => ({ date: p.date, desc: [p.meth, p.desc].map(txt).filter(Boolean).join(" - "), montant: -r2(p.carte || p.caisse || 0) })).filter(p => p.montant);
   const reste = r2(totaux.ttc + pays.reduce((t, p) => t + p.montant, 0));
   if (!SANS_AGENCE.includes(s.canal || "") && reste > 0) {
-    const ag = AGENCE_TOUT.includes(s.canal) ? reste : Math.min(reste, lignes[0].ttc);
+    /* soldé dans eviivo sans paiement au rapport : l'agence a tout réglé, par exemple une taxe retenue sur un remboursement */
+    const ag = AGENCE_TOUT.includes(s.canal) || s.soldeOk && !m.ajust ? reste : Math.min(reste, lignes[0].ttc);
     pays.push({ date: s.resaLe || s.arr, desc: "Payé via une Agence en ligne *", montant: -r2(ag) });
   }
+  /* montant noté « déjà réglé » dans la fiche ; un supplément ajouté ensuite reste dû */
+  const du = r2(totaux.ttc + som("montant", pays)), regle = Math.min(du, +f.regle || 0);
+  if (regle > 0) pays.push({ date: s.dep, desc: "Réglé", montant: -r2(regle) });
   const { paye, solde } = solder(pays, totaux.ttc, alertes);
+  if (solde > 0.01 && s.soldeOk) alertes.push("soldé dans eviivo : importez le rapport des paiements");
   if (f.extraTva == null && m.tva != null && m.tva !== "" && Math.abs(c.tva - totaux.tva) > 0.03) alertes.push("TVA corrigée à la main dans la fiche : la facture applique le taux normal");
 
-  return { manque, alertes, supp, extraAuto, gite, client,
+  return { manque, alertes, supp, extraAuto, gite, client, regle,
     doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: lignesAdresse(client.adresse).join("\n"), pays: client.pays },
       resa: s.id, ref: s.refAchat || "", arr: s.arr, dep: s.dep, lignes, totaux, recap, paiements: pays, paye, solde } };
 }

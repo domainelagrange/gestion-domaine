@@ -20,6 +20,7 @@ const H = {
   ad: ["adultes", "adults", "nombre d'adultes"],
   enf: ["enfants", "children", "child", "nombre d'enfants"],
   total: ["total", "total amount", "montant total", "booking total"],
+  paye: ["paye", "paid", "amount paid"],
   source: ["source", "booking source"],
   statut: ["statut", "status", "booking status"],
   notes: ["notes", "note", "comments"],
@@ -51,13 +52,17 @@ const colRe = (cells, re) => cells.findIndex(c => re.test(c));
 export function parseResa(rows, det, P) {
   const c = det.cells, I = Object.fromEntries(Object.entries(H).map(([k, alts]) => [k, col(c, ...alts)]));
   I.refAchat = colRe(c, /^(reference de l.?achat|purchase reference|purchase ref)/);
-  const out = [], unknownEtabs = new Set();
+  const out = [], unknownEtabs = new Set(), payes = new Map();
   for (const r of rows.slice(det.header + 1)) {
     const n = String(r[I.n] ?? "").trim(), etab = I.etab >= 0 ? String(r[I.etab] ?? "").trim() : "(établissement non indiqué)";
     if (!n || !etab || !r[I.arr]) continue;
     const ent = entDe(etab, P); if (!ent) unknownEtabs.add(etab);
     const nomCh = String(r[I.nomCh] ?? "").trim(), src = String(r[I.source] ?? "").trim();
     const montant = parseNum(r[I.total]) ?? 0;
+    if (I.paye >= 0) { // « Voir 123-456-789 » : chambre d'un groupe, payée avec cette autre réservation
+      const t = String(r[I.paye] ?? "").trim(), voir = t.match(/\d{3}-\d{3}-\d{3}/)?.[0], k = voir || n, g = payes.get(k) || payes.set(k, { total: 0, ids: [] }).get(k);
+      g.total += montant; g.ids.push(n); if (!voir) g.paye = parseNum(r[I.paye]) ?? undefined;
+    }
     out.push({
       id: n, ent, etab, nomCh, ch: ent === "inspiration" ? chambreDe(nomCh) : "",
       refAchat: String(r[I.refAchat] ?? "").trim(),
@@ -75,6 +80,9 @@ export function parseResa(rows, det, P) {
       paysTel: I.tel >= 0 ? paysDuTel(r[I.tel]) : undefined // seul le pays est gardé, pas le numéro
     });
   }
+  /* soldé dans eviivo : tout le groupe est payé (rien n'est dit si la réservation principale manque dans le fichier) */
+  const solde = new Map(); for (const g of payes.values()) if (g.paye != null) for (const id of g.ids) solde.set(id, g.paye >= g.total - 0.011);
+  for (const x of out) x.soldeOk = solde.get(x.id);
   return { items: out, unknownEtabs: [...unknownEtabs] };
 }
 
@@ -272,7 +280,7 @@ export function parseCSV(text) {
 
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
    existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : paiements déjà enregistrés */
-const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
+const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel", "soldeOk"];
 export function planImport({ existing, resas = [], otaMaps = [], charges = [], clients = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
   const debut = P.debutEviivo || "0000";
   const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, chargesResas: 0, chargesSansResa: 0, clientsResas: 0, clientsSans: [], clientsDoubles: [], paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
