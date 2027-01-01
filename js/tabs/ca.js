@@ -19,11 +19,12 @@ let ctx, root, st, P;
 /* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
 const RO = () => ctx.store.readOnly;
 const vues = () => RO() ? VUES.filter(([k]) => k !== "import") : VUES;
-const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj"]);
+const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj", "objReprise"]);
 function lectureSeule(el) {
   if (!RO() || !el) return;
   el.querySelectorAll('[data-act="ct"], [data-mixte], [data-tx], [data-ouv], [data-obj], #rgTva, #rgTvaSpa, #rgPrev').forEach(i => i.disabled = true);
   el.querySelectorAll('[data-act="mvNew"], [data-act="ccDebut"], [data-act="saveParams"], [data-act="saveObj"]').forEach(b => b.remove());
+  el.querySelector("#rgReprise")?.remove();
   el.querySelectorAll('[data-act="mvEdit"]').forEach(r => { r.classList.remove("click"); delete r.dataset.act; });
 }
 
@@ -662,6 +663,7 @@ function drawReglages() {
       <p class="muted small">Sert au taux de remplissage (une chambre compte à partir de son ouverture).</p>
       <button class="btn" data-act="saveParams" type="button">Enregistrer</button></section>
     <section class="card form"><h3 style="margin:0">Objectifs ${y} <span class="muted small" style="font-weight:500">(changer d'année avec les flèches, onglet Tableau de bord)</span></h3>
+      ${repriseObj(O[y - 1], y)}
       <label class="f">Prévisionnel annuel (€)${inp('id="rgPrev"', Oy.prev, 140)}</label>
       <div class="tablewrap"><table class="t"><thead><tr><th>Mois</th><th class="r">Objectif</th><th class="r">Objectif fort</th><th class="r">Objectif chambres</th></tr></thead><tbody>
       ${MOIS.map((mo, i) => `<tr><td>${mo}</td><td class="r">${inp(`data-obj="obj|${i}"`, Oy.obj?.[i])}</td><td class="r">${inp(`data-obj="fort|${i}"`, Oy.fort?.[i])}</td><td class="r">${inp(`data-obj="ch|${i}"`, Oy.ch?.[i])}</td></tr>`).join("")}</tbody></table></div>
@@ -677,6 +679,28 @@ async function saveParams() {
   const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value);
   try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100 }); toast("Réglages enregistrés"); }
   catch (e) { toast("Erreur : " + e.message); }
+}
+/* Reprise des objectifs de l'année d'avant, avec un pourcentage en plus ou en moins */
+const objRempli = o => !!o && (o.prev != null || ["obj", "fort", "ch"].some(k => o[k]?.some(v => v != null)));
+function repriseObj(avant, y) {
+  if (!objRempli(avant)) return `<p class="muted small" id="rgReprise" style="margin:0">Pas d'objectifs saisis en ${y - 1} : rien à reprendre pour ${y}.</p>`;
+  return `<div class="note info" id="rgReprise"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <label for="rgPct">Reprendre ${y - 1} avec</label><input type="text" id="rgPct" value="${esc(st.objPct ?? "+3")}" style="width:70px;text-align:right"><span>%</span>
+      <button class="btn ghost" data-act="objReprise" type="button">Remplir ${y}</button></div>
+      <div class="small" id="rgRepriseMsg" role="status" style="margin-top:6px">Remplit les cases ci-dessous, modifiables ensuite. Rien n'est gardé avant « Enregistrer ${y} ».</div></div>`;
+}
+function reprendreObj() {
+  const y = st.year, B = objectifs(ctx.store)[y - 1], saisi = $("#rgPct").value.trim().replace("%", "").replace(/[−–]/, "-");
+  const p = saisi === "" ? 0 : parseNum(saisi);
+  if (!objRempli(B)) return;
+  if (p == null || p < -100) { toast("Pourcentage non reconnu (exemples : 3, 5,5 ou -2)"); return; }
+  st.objPct = $("#rgPct").value.trim();
+  const calcule = v => Math.round(r2(v * (100 + p) / 100));
+  root.querySelectorAll("[data-obj]").forEach(i => { const [k, m] = i.dataset.obj.split("|"), v = B[k]?.[+m]; if (v != null) i.value = calcule(v); });
+  /* Prévisionnel annuel égal à la somme des mois : il le reste après l'arrondi à l'euro */
+  const mois = (B.obj || []).filter(v => v != null);
+  if (B.prev != null) $("#rgPrev").value = mois.length && r2(sum(mois)) === r2(B.prev) ? sum(mois.map(calcule)) : calcule(B.prev);
+  $("#rgRepriseMsg").innerHTML = `<b>${y} rempli avec ${y - 1} ${p < 0 ? "−" : "+"} ${Math.abs(p).toLocaleString("fr-FR")} %.</b> Ajustez si besoin, puis « Enregistrer ${y} ».`;
 }
 async function saveObj() {
   const O = structuredClone(objectifs(ctx.store)); delete O.id; delete O.owner;
@@ -728,6 +752,7 @@ async function onClick(e) {
     case "impCancel": st.imp = null; draw(); break;
     case "saveParams": saveParams(); break;
     case "saveObj": saveObj(); break;
+    case "objReprise": reprendreObj(); break;
   }
 }
 async function onChange(e) {
