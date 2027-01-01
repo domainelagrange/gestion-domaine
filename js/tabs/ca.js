@@ -21,7 +21,7 @@ const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
 let ctx, root, st, P;
 /* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
 const RO = () => ctx.store.readOnly;
-const vues = () => ctx.seul ? [[ctx.seul]] : VUES; // « seul » : onglets Factures et Importer eviivo du menu
+const vues = () => ctx.seul ? [[ctx.seul]] : VUES; // « seul » : onglets Factures et Importations du menu
 const ECRITURE = new Set(["resetM", "mvNew", "mvEdit", "ccDebut", "impSave", "clSave", "ancSave", "saveParams", "saveObj", "objReprise"]);
 function lectureSeule(el) {
   if (!RO() || !el) return;
