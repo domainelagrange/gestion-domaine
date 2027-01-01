@@ -1,8 +1,8 @@
 /* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, caisse (les contrats ont leur propre onglet).
    Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
 import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
-import { presencesTaxe, caPeriode, calc, carteInfo, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
-import { detect, parseResa, parseOta, parsePaie, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
+import { presencesTaxe, caPeriode, calc, carteInfo, parLecteur, fraisLecteur, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
+import { detect, parseResa, parseOta, parsePaie, parseSumup, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
 import { COL_FC, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
@@ -16,6 +16,7 @@ const VUES = [["tdb", "Tableau de bord"], ["resas", "Réservations"], ["factures
 const pct = x => x == null || !isFinite(x) ? "—" : Math.round(x * 100) + " %";
 const pct1 = x => x == null || !isFinite(x) ? "—" : (Math.round(x * 1000) / 10).toLocaleString("fr-FR") + " %";
 const n2 = v => { const x = parseNum(v); return x == null ? "" : x; };
+const taux2 = x => r2(x * 100).toLocaleString("fr-FR") + " %";
 const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
 let ctx, root, st, P;
 /* Comptable : tout est consultable (rapports, filtres, tri, export), rien n'est modifiable */
@@ -144,7 +145,7 @@ function listeResas() {
   if (q) L = L.filter(s => [s.client, s.id, s.canal, s.m?.comment, chNom(s.ch)].some(v => String(v || "").toLowerCase().includes(q)));
   if (st.filtre === "averifier") L = L.filter(s => s._k.aVerifier);
   else if (st.filtre === "annulees") L = L.filter(s => s._c.type !== "Séjour");
-  else if (st.filtre === "corrigees") L = L.filter(s => s.m && Object.keys(s.m).some(k => k !== "verif" && s.m[k] !== "" && s.m[k] != null));
+  else if (st.filtre === "corrigees") L = L.filter(s => s.m && Object.keys(s.m).some(k => k !== "verif" && k !== "fcAuto" && !(k === "fraisCarte" && s.m.fcAuto) && s.m[k] !== "" && s.m[k] != null));
   else L = L.filter(s => s._c.type !== "Annulée");
   const [k, d] = st.sort, f = SORTS[k] || SORTS.arr;
   return L.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * d || (a.arr || "").localeCompare(b.arr || ""); });
@@ -276,6 +277,7 @@ function openFiche(id) {
   const v = x => x == null ? "" : esc(String(x));
   const caisse = ctx.store.list(COL_PAY).filter(p => p.resa === s.id && p.caisse);
   const pays = [...k.paiements.filter(p => p.carte), ...caisse.filter(p => !p.carte)].sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
+  const lect = k.paiements.filter(p => p.carte && parLecteur(p));
   const d = $("#caDlg");
   d.innerHTML = `<form method="dialog" id="fSej">
     <div class="dh"><h2>${esc(s.client || "Réservation")} <span class="muted small" style="font-weight:500">N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-act="close" aria-label="Fermer">✕</button></div>
@@ -302,7 +304,7 @@ function openFiche(id) {
       </div>
       <div class="card" style="background:var(--sunk);padding:12px 14px" id="fxCalc"></div>
       ${pays.length ? `<h3 style="margin:6px 0 0">Paiements reçus</h3><div class="tablewrap"><table class="t"><tbody>${pays.map(p => `<tr><td>${dateShort(p.date)}</td><td>${esc(p.meth)}${p.typeCarte ? ` · ${esc(p.typeCarte)}` : ""}</td><td class="muted">${esc(p.desc || "")}</td><td class="r num">${eur(p.carte || p.caisse)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>` : ""}`}
+      ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>${lect.length ? `<p class="muted small" style="margin:0">${m.fcAuto ? "Frais calculés par l'appli" : "Part SumUp"} : ${eur(fraisLecteur(lect, P))} pour ${eur(sum(lect.map(p => Number(p.carte))))} payés par lecteur (${lect.every(p => p.frais != null) ? "export SumUp" : taux2(P.fraisTpe)}).${lect.length < k.paiements.filter(p => p.carte).length ? " Ajoutez les frais du TPE virtuel de la banque." : ""}</p>` : ""}` : ""}`}
       ${gite ? `<h3 style="margin:6px 0 0">Contrat</h3><div class="chips" style="display:flex;gap:14px;flex-wrap:wrap">
         ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>
         ${avecContrat(s) && !RO() ? `<div><button class="btn line sm" type="button" data-act="fiche" data-id="${esc(s.id)}">Fiche client, formulaire et contrat</button></div>` : ""}` : ""}
@@ -330,8 +332,9 @@ function lireFiche(s) {
       if (!$("#" + id)) continue; const x = parseNum(val(id)); m[k] = x;
     }
     m.mois = val("fxMois") || null;
+    if (m.fraisCarte !== parseNum(s.m?.fraisCarte)) delete m.fcAuto; // frais repris à la main : l'appli n'y touche plus
     const cb = $("#fxVerif");
-    if (cb) { const k = carteInfo(s, indexPaiements(ctx.store.list(COL_PAY))); m.verif = cb.checked ? (s.m?.verif === "x" ? "x" : k.carte) : null; }
+    if (cb) { const k = carteInfo(s, indexPaiements(ctx.store.list(COL_PAY))); m.verif = cb.checked ? (s.m?.verif === "x" ? "x" : k.carte) : null; if (!cb.checked) delete m.fcAuto; }
   }
   m.comment = val("fxCom") || null;
   for (const k in m) if (m[k] == null || m[k] === "" || (k === "ajust" && !m[k])) delete m[k];
@@ -524,7 +527,7 @@ function drawImport() {
   let h = `<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
     <section class="card">
       <label id="dz" class="dropzone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:14px;padding:34px 18px;text-align:center;cursor:pointer;min-height:170px">
-        <b style="font-size:17px">Déposez ici les exports eviivo</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV ou Excel)</span>
+        <b style="font-size:17px">Déposez ici les exports eviivo et SumUp</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV ou Excel)</span>
         <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt,.json" hidden></label>
       <div id="impRes" style="margin-top:14px"></div>
     </section>
@@ -534,6 +537,7 @@ function drawImport() {
         <li><b>Toutes les réservations</b> (CSV) : dates d'arrivée, annulées incluses.</li>
         <li><b>Rapport OTA</b> : Check In From / To, tous les canaux, export Excel.</li>
         <li><b>Paiements et remboursements</b> : dates de paiement, avec la colonne « Réservation ».</li></ol>
+      <p class="muted small"><b>SumUp</b> (facultatif) : l'export des transactions du mois, en CSV. Il met les frais exacts sur les paiements par lecteur de carte. Sans lui, ils sont calculés au taux des réglages.</p>
       <p class="muted small">Il suffit de couvrir les derniers mois et les réservations à venir : les réservations déjà connues sont mises à jour, les nouvelles s'ajoutent, et vos corrections sont gardées.</p>
       ${log.length ? `<h3>Derniers imports</h3><ul class="small" style="padding-left:18px">${log.slice(0, 5).map(l => `<li>${new Date(l.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${esc(l.by || "")} : ${l.nouvelles} nouvelle(s), ${l.modifiees} mise(s) à jour, ${l.paiements} paiement(s)</li>`).join("")}</ul>` : ""}
     </section></div>`;
@@ -570,14 +574,14 @@ async function lireFichiers(files) {
       let found = false;
       for (const rows of sheets) { const det = detect(rows); if (det) { lus.push({ name: f.name, rows, det }); found = true; break; } }
       if (!found) { const t = (sheets[0]?.slice(0, 3) || []).map(r => (r || []).filter(Boolean).slice(0, 8).join(" | ")).filter(Boolean).join(" / ").slice(0, 300);
-        lus.push({ name: f.name, err: "Ce fichier n'est pas reconnu comme un export eviivo (réservations, rapport OTA ou paiements)." + (t ? ` Début du fichier : « ${t} »` : "") }); }
+        lus.push({ name: f.name, err: "Ce fichier n'est pas reconnu comme un export eviivo (réservations, rapport OTA ou paiements) ou SumUp (transactions)." + (t ? ` Début du fichier : « ${t} »` : "") }); }
     } catch (e) { lus.push({ name: f.name, err: "Lecture impossible : " + e.message }); }
   }
   st.imp = { files: lus }; analyser();
 }
 function analyser() {
   const I = st.imp; P = params(ctx.store);
-  const resas = [], otaMaps = [], pays = []; let unknown = new Set();
+  const resas = [], otaMaps = [], pays = [], txs = []; let unknown = new Set();
   const existing = new Map(sejours().map(s => { const { owner, ...d } = s; return [s.id, d]; }));
   const cl = I.files.find(f => f.classeur);
   const an = I.files.find(f => f.ancien);
@@ -590,11 +594,12 @@ function analyser() {
     if (f.err || f.ancien) continue;
     if (f.det.kind === "resa") { const r = parseResa(f.rows, f.det, P); resas.push(...r.items); r.unknownEtabs.forEach(u => unknown.add(u)); f.info = `${r.items.length} réservation(s) · ${[...new Set(r.items.map(x => x.ent ? entNom(x.ent) : "logement inconnu"))].join(", ")}`; }
     else if (f.det.kind === "ota") { const o = parseOta(f.rows, f.det); otaMaps.push(o.map); f.info = `${o.lignes} ligne(s) de commission`; }
+    else if (f.det.kind === "sumup") { const x = parseSumup(f.rows, f.det); txs.push(...x); f.info = `${x.length} paiement(s), ${eur(r2(sum(x.map(y => y.frais))))} de frais`; }
     else { const p = parsePaie(f.rows, f.det, P); pays.push(...p); p.filter(x => !x.ent).forEach(x => unknown.add(x.etab)); f.info = `${p.length} paiement(s) par carte ou en caisse`; }
   }
-  const oldPays = new Set(ctx.store.list(COL_PAY).map(p => p.id));
+  const oldPays = ctx.store.list(COL_PAY);
   I.unknown = [...unknown].filter(Boolean);
-  I.plan = planImport({ existing, resas, otaMaps, pays, oldPays, P });
+  I.plan = planImport({ existing, resas, otaMaps, pays, oldPays, txs, P });
   drawImpRes();
 }
 function drawImpRes() {
@@ -607,9 +612,13 @@ function drawImpRes() {
       <div class="actions" style="margin-top:12px"><button class="btn" data-act="ancSave">Reprendre ces réservations</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
     ${I.unknown?.length ? `<div class="note" style="margin-top:12px"><b>Établissement inconnu.</b> À quel logement correspond-il ?${I.unknown.map(u => `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><span>« ${esc(u)} »</span><select data-etab="${esc(u)}"><option value="">Choisir…</option>${P.ents.map(e => `<option value="${e.id}">${esc(e.nom)}</option>`).join("")}</select></div>`).join("")}</div>` : ""}
     ${S ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><span class="l">Nouvelles réservations</span><span class="v num">${S.nouvelles}</span></div><div class="kpi"><span class="l">Mises à jour</span><span class="v num">${S.modifiees}</span><span class="s">${S.inchangees} sans changement</span></div><div class="kpi"><span class="l">Paiements</span><span class="v num">${S.paiementsNouveaux}</span><span class="s">nouveaux · ${S.paiementsConnus} déjà connus</span></div></div>
+      ${S.fraisAuto ? `<p class="note info">Frais de carte SumUp calculés pour ${S.fraisAuto} réservation${S.fraisAuto > 1 ? "s" : ""} (frais exacts de l'export SumUp, sinon ${taux2(P.fraisTpe)} des paiements par lecteur) : ${eur(r2(S.fraisAutoTotal))} au total. Les paiements passés par le TPE virtuel de la banque restent à vérifier.</p>` : ""}
+      ${S.sumupLus ? `<p class="muted small">SumUp : ${S.sumupRattaches} paiement(s) sur ${S.sumupLus} rattachés à une réservation. Les autres sont en général des Day Spa ou des bons cadeaux.</p>` : ""}
+      ${S.sumupAbsents.length ? `<p class="note">Paiements par lecteur notés dans eviivo mais introuvables dans l'export SumUp, réservation(s) ${S.sumupAbsents.map(esc).join(", ")} : frais calculés au taux habituel.</p>` : ""}
+      ${S.sumupEcarts.length ? `<div class="note"><b>Frais saisis à la main différents de SumUp</b> (non modifiés, à corriger dans la fiche si besoin) :${S.sumupEcarts.map(e => `<br>${esc(e.client)} N° ${esc(e.id)} : ${eur(e.saisi)} saisis, ${eur(e.exact)} chez SumUp`).join("")}</div>` : ""}
       ${S.otaSansResa ? `<p class="note">${S.otaSansResa} commission(s) OTA sans réservation correspondante : importez aussi l'export des réservations du même logement.</p>` : ""}
       ${S.ignorees ? `<p class="muted small">${S.ignorees} réservation(s) arrivées avant le ${dateShort(P.debutEviivo)} ignorées (déjà dans l'historique).</p>` : ""}
-      <div class="actions" style="margin-top:12px"><button class="btn" data-act="impSave" ${S.nouvelles + S.modifiees + S.paiementsNouveaux === 0 || I.unknown?.length ? "disabled" : ""}>Enregistrer l'import</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}`;
+      <div class="actions" style="margin-top:12px"><button class="btn" data-act="impSave" ${S.nouvelles + S.modifiees + S.paiementsNouveaux + I.plan.paiements.length === 0 || I.unknown?.length ? "disabled" : ""}>Enregistrer l'import</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}`;
 }
 async function enregistrerImport() {
   const I = st.imp; if (!I?.plan) return;
@@ -662,7 +671,7 @@ function drawReglages() {
       <div class="tablewrap"><table class="t"><thead><tr><th>Année</th>${P.ents.map(e => `<th class="r">${esc(e.nom)}</th>`).join("")}</tr></thead><tbody>
       ${years.map(yy => { const t = lastTx(yy); return `<tr><td>${yy}</td>${P.ents.map(e => `<td class="r">${inp(`data-tx="${yy}|${e.id}"`, P.taxe[yy]?.[e.id] ?? t[e.id])}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>
       <p class="muted small">Une année sans taux reprend celui de l'année d'avant.</p>
-      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa et bons cadeaux (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label></div>
+      <div class="grid2"><label class="f">TVA hébergement (%)${inp('id="rgTva"', r2(P.tva * 100))}</label><label class="f">TVA Day Spa et bons cadeaux (%)${inp('id="rgTvaSpa"', r2(P.tvaSpa * 100))}</label><label class="f">Frais SumUp, lecteur de carte (%)${inp('id="rgTpe"', r2(P.fraisTpe * 100))}</label></div>
       <h3 style="margin:8px 0 0">Ouverture des logements</h3>
       <div class="grid2">${P.ents.flatMap(e => e.chambres ? e.chambres.map(c => [`${e.id}|${c.id}`, `Chambre ${c.nom}`, c.ouverture]) : [[e.id, e.nom, e.ouverture]]).map(([k, l, d]) => `<label class="f">${esc(l)}<input type="date" data-ouv="${k}" value="${d || ""}"></label>`).join("")}</div>
       <p class="muted small">Sert au taux de remplissage (une chambre compte à partir de son ouverture).</p>
@@ -681,8 +690,8 @@ async function saveParams() {
   root.querySelectorAll("[data-tx]").forEach(i => { const [yy, e] = i.dataset.tx.split("|"), x = parseNum(i.value); taxe[yy] ??= {}; taxe[yy][e] = x; });
   const ents = structuredClone(P.ents);
   root.querySelectorAll("[data-ouv]").forEach(i => { const [e, c] = i.dataset.ouv.split("|"), E = ents.find(x => x.id === e); if (c) E.chambres.find(x => x.id === c).ouverture = i.value; else E.ouverture = i.value; });
-  const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value);
-  try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100 }); toast("Réglages enregistrés"); }
+  const tva = parseNum($("#rgTva").value), tvaSpa = parseNum($("#rgTvaSpa").value), tpe = parseNum($("#rgTpe").value);
+  try { await ctx.store.put(COL_PAR, "ca:main", { ...cur, taxe, ents, tva: tva == null ? 0.1 : tva / 100, tvaSpa: tvaSpa == null ? 0.2 : tvaSpa / 100, fraisTpe: tpe == null ? 0.0149 : tpe / 100 }); toast("Réglages enregistrés"); }
   catch (e) { toast("Erreur : " + e.message); }
 }
 /* Reprise des objectifs de l'année d'avant, avec un pourcentage en plus ou en moins */

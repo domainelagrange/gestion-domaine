@@ -25,7 +25,7 @@ export function lireClasseur(sheets, P, existing = new Map()) {
     if (!sheets[n]) continue; const rows = sheets[n].map(r => (r || []).slice(0, 30)), d = detect(rows);
     if (d?.kind === "paie") pays.push(...parsePaie(rows, d, P));
   }
-  const plan = planImport({ existing, resas, otaMaps, pays, P });
+  const plan = planImport({ existing, resas, otaMaps, pays, P: { ...P, fraisTpe: 0 } });
   const sej = new Map(plan.sejours.map(s => [s.id, { ...s.data }]));
   existing.forEach((v, k) => { if (!sej.has(k)) sej.set(k, structuredClone(v)); });
   const touched = new Set(plan.sejours.map(s => s.id));

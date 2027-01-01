@@ -12,6 +12,7 @@
 
 export const DEF_PARAMS = {
   tva: 0.10, tvaSpa: 0.20,
+  fraisTpe: 0.0149,  // frais SumUp sur les paiements « par lecteur de carte »
   debutEviivo: "2025-01-01",
   taxe: {
     2025: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 },
@@ -160,6 +161,20 @@ export function carteInfo(s, paiementsParResa) {
   const v = s.m?.verif;
   const aVerifier = carte > 0 && (v == null || v === "" || (v !== "x" && Math.abs(num0(v) - carte) > 0.005));
   return { carte, type, aVerifier, paiements: ps };
+}
+/* Frais SumUp : montant exact (p.frais) si l'export SumUp a été importé, sinon taux fixe. Les paiements « par lecteur de carte » d'eviivo sont donc calculables. Ceux
+   « via le système » passent par le TPE virtuel de la banque, au taux variable : ils restent à saisir. */
+export const parLecteur = p => /lecteur|card (reader|machine)/.test(strip(p.meth));
+export const fraisLecteur = (ps, P) => r2(ps.filter(parLecteur).reduce((t, p) => t + (p.frais ?? r2((Number(p.carte) || 0) * (P.fraisTpe ?? 0))), 0));
+/* Corrections à poser sur une réservation à pointer payée uniquement par lecteur ; null = ne rien toucher.
+   Des frais saisis à la main, un pointage ou un remboursement ne sont jamais recalculés (fcAuto = posé par l'appli). */
+export function pointageAuto(s, paiementsParResa, P) {
+  if (s.fx || !(P.fraisTpe > 0)) return null;
+  const k = carteInfo(s, paiementsParResa), ps = k.paiements.filter(p => Number(p.carte)), m = s.m || {};
+  if (!ps.length || !(k.aVerifier || m.fcAuto) || !ps.every(p => parLecteur(p) && Number(p.carte) > 0)) return null;
+  if (!m.fcAuto && (has(m.fraisCarte) || has(m.verif))) return null;
+  const fraisCarte = k.aVerifier || ps.some(p => p.frais != null) ? fraisLecteur(ps, P) : m.fraisCarte; // un changement de taux ne touche pas le passé
+  return !k.aVerifier && fraisCarte === m.fraisCarte ? null : { ...m, fraisCarte, verif: k.carte, fcAuto: true };
 }
 export function indexPaiements(paiements) {
   const map = new Map();
