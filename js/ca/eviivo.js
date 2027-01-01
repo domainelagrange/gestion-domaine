@@ -179,7 +179,8 @@ export function lireRecapBanque(texte) {
 }
 /* Répartit la commission du mois entre les paiements du TPE virtuel, au prorata des montants (au centime près en tout).
    Un paiement des derniers jours du mois peut passer à la banque le mois suivant : si le récap ne correspond pas tel quel,
-   on cherche le plus petit report de fin de mois (3 derniers jours) qui donne exactement son nombre et son montant. */
+   on cherche le plus petit report de fin de mois (3 derniers jours) qui donne exactement son nombre et son montant.
+   Les remboursements comptent dans le récap (une opération de plus, montant déduit) ; la commission reste sur les encaissements. */
 function paiementsDuRecap(b, tpe) {
   const [y, m] = b.mois.split("-").map(Number), jour = (a, n) => new Date(Date.UTC(y, a, n)).toISOString().slice(0, 10);
   const L = tpe.filter(p => p.date.startsWith(b.mois)), cents = x => Math.round(Number(x) * 100);
@@ -196,10 +197,11 @@ function paiementsDuRecap(b, tpe) {
   return { ok: !!best, avant, apres, L: [...avant, ...L.filter(p => !apres.includes(p))] };
 }
 export function repartitBanque(b, pays) {
-  const { ok, avant, apres, L } = paiementsDuRecap(b, pays.filter(p => !parLecteur(p) && Number(p.carte) > 0 && p.date)); L.sort((x, y) => x.id < y.id ? -1 : 1);
-  const parts = new Map(); let cumul = 0, fait = 0;
-  for (const p of L) { cumul += Number(p.carte); const f = r2(r2(cumul * b.frais / b.total) - fait); parts.set(p.id, f); fait = r2(fait + f); }
-  return { parts, n: L.length, total: r2(cumul), reparti: fait, ok, avant, apres };
+  const { ok, avant, apres, L } = paiementsDuRecap(b, pays.filter(p => !parLecteur(p) && Number(p.carte) && p.date)); L.sort((x, y) => x.id < y.id ? -1 : 1);
+  const somme = A => r2(A.reduce((a, p) => a + Number(p.carte), 0)), positifs = L.filter(p => Number(p.carte) > 0), rendus = L.filter(p => Number(p.carte) < 0);
+  const base = ok ? somme(positifs) : b.total, parts = new Map(); let cumul = 0, fait = 0;
+  for (const p of positifs) { cumul += Number(p.carte); const f = r2(r2(cumul * b.frais / base) - fait); parts.set(p.id, f); fait = r2(fait + f); }
+  return { parts, n: L.length, total: somme(L), reparti: fait, ok, avant, apres, rendus };
 }
 /* Catégorie de caisse d'un paiement eviivo */
 export function caisseCat(meth) {
@@ -281,7 +283,7 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
   const lien = rapprocheSumup(txs, tous), majPays = [], change = new Set(lien.keys());
   tous = tous.map(p => lien.has(p.id) ? { ...p, sumup: lien.get(p.id).ref, frais: lien.get(p.id).frais } : p);
   for (const b of banques) {
-    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok, avant: R.avant, apres: R.apres });
+    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok, avant: R.avant, apres: R.apres, rendus: R.rendus });
     tous = tous.map(p => { const f = R.parts.get(p.id); if (f == null || p.frais === f) return p; change.add(p.id); return { ...p, frais: f }; });
   }
   if (change.size) {
