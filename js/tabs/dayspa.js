@@ -367,14 +367,14 @@ function drawHist() {
     const body = parMois(list).map(([k, rs]) => {
       const ok = rs.filter(r => r.statut !== "annule"), tot = ok.reduce((a, r) => a + (Number(r.total) || 0), 0), ann = rs.length - ok.length;
       const info = [`${ok.length} Day Spa${ann ? ` · ${ann} annulé${ann > 1 ? "s" : ""}` : ""}`, passe ? `tarifs ${eur(tot)}` : `total prévu ${eur(tot)}`];
-      if (passe && k !== "—") info.push(`<b>CA net ${eur(caMois(rs))} HT</b>`);
+      if (passe && k !== "—") info.push(`<b>CA net ${eur(caMois(rs))}</b>`);
       return `<tr class="mgrp"><td colspan="7" style="background:var(--sunk);font-weight:700;padding-top:10px;padding-bottom:10px">${moisLbl(k)} <span class="muted small" style="font-weight:500;margin-left:8px">${info.join(" · ")}</span></td></tr>${tri(rs).map(row).join("")}`;
     }).join("");
     return `<div class="tablewrap"><table class="t"><thead><tr>${HCOLS.map(([k, l, r]) => `<th class="sortable${r ? " r" : ""}" data-act="hsort" data-k="${k}" aria-sort="${hsort?.k === k ? (hsort.dir > 0 ? "ascending" : "descending") : "none"}">${l}<span class="arr">${hsort?.k === k ? (hsort.dir > 0 ? " ▲" : " ▼") : ""}</span></th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
   };
   el.innerHTML = `<div class="sec">${aNoter.length ? `<p class="note">${aNoter.length} Day Spa passé${aNoter.length > 1 ? "s ont" : " a"} encore un reste à payer : ouvrez-le${aNoter.length > 1 ? "s" : ""} pour noter le paiement.</p>` : ""}
     <h2>À venir</h2>${groupes(avenir, false, "Aucune réservation à venir.")}<h2>Passées et annulées</h2>${groupes(passe, true, "Rien pour l'instant.")}
-    <p class="muted small">Cliquez sur une ligne pour ouvrir la fiche : paiements, modification, annulation. CA net : hors TVA, part payée par un bon prestation ou un bon offert retirée, acompte gardé des annulations compris (comme dans l'onglet Chiffre d'affaires).</p></div>`;
+    <p class="muted small">Cliquez sur une ligne pour ouvrir la fiche : paiements, modification, annulation. CA net : hors TVA et frais SumUp, part payée par un bon prestation ou un bon offert retirée, acompte gardé des annulations compris (comme dans l'onglet Chiffre d'affaires).</p></div>`;
 }
 
 /* ---------- calendrier ---------- */

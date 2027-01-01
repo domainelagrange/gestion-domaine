@@ -52,7 +52,7 @@ function draw() {
   const now = new Date(), ca = caParMois(ctx.store, now.getFullYear())[now.getMonth()], mois = monthLabel(now);
   $("#aK").innerHTML = `
     <button class="kpi link" data-go="ca"><span class="l">CA net · ${esc(mois)}</span><span class="v num">${eur(ca.total)}</span><span class="s">hébergements, Day Spa et bons, hors taxes</span></button>
-    <button class="kpi link" data-go="dayspa"><span class="l">CA net Day Spa · ${esc(mois)}</span><span class="v num">${eur(ca.dayspa)}</span><span class="s">hors taxes</span></button>`;
+    <button class="kpi link" data-go="dayspa"><span class="l">CA net Day Spa · ${esc(mois)}</span><span class="v num">${eur(ca.dayspa)}</span><span class="s">hors taxes et frais SumUp</span></button>`;
   drawCarnet();
   drawWeek();
 }

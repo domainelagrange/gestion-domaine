@@ -3,7 +3,7 @@
   Les colonnes sont retrouvées par leur titre : l'ordre peut changer, ou des colonnes vides s'intercaler.
   Trois rapports reconnus : « Toutes les réservations » (CSV), « Rapport OTA » (commissions), « Paiements et remboursements ».
 */
-import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe } from "./calc.js";
+import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe, indexPaiements, pointageAuto, parLecteur, fraisDe, r2 } from "./calc.js";
 import { paysDuTel } from "../facture/calc.js";
 
 /* Titres reconnus pour chaque colonne (export en français ou en anglais, variantes d'eviivo) */
@@ -28,7 +28,8 @@ const H = {
 const KINDS = {
   resa: { need: [H.n, H.arr], label: "Réservations" },
   ota: { need: [["ota reference"], ["valeur nette", "net value"]], label: "Commissions OTA" },
-  paie: { need: [["date de paiement", "payment date"], ["reference paiement", "payment reference"]], label: "Paiements" }
+  paie: { need: [["date de paiement", "payment date"], ["reference paiement", "payment reference"]], label: "Paiements" },
+  sumup: { need: [["horodatage"], ["montant des frais"]], label: "Transactions SumUp" }
 };
 export const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 
@@ -117,6 +118,56 @@ export function parsePaie(rows, det, P) {
   }
   return out;
 }
+/* Export « Transactions » de SumUp : paiements réussis, avec leurs frais. L'heure y est en temps universel. */
+const enParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
+export function parseSumup(rows, det) {
+  const c = det.cells, I = { ts: col(c, "horodatage"), sens: col(c, "direction"), ref: col(c, "reference"), type: col(c, "type de transaction"), statut: col(c, "statut"), montant: col(c, "montant"), frais: col(c, "montant des frais") };
+  const out = [];
+  for (const r of rows.slice(det.header + 1)) {
+    const v = k => r[I[k]] instanceof Date ? r[I[k]].toISOString().slice(0, 19).replace("T", " ") : String(r[I[k]] ?? "").trim();
+    const ts = v("ts"), ref = v("ref"), montant = parseNum(r[I.montant]), frais = parseNum(r[I.frais]);
+    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d/.test(ts) || !ref || !(montant > 0) || frais == null) continue;
+    if (strip(v("type")) !== "paiement" || !/^reussi/.test(strip(v("statut"))) || strip(v("sens")) === "debit") continue;
+    const [date, heure] = enParis.format(new Date(ts.slice(0, 10) + "T" + ts.slice(11, 16) + ":00Z")).split(" ");
+    out.push({ ref, date, heure, montant, frais });
+  }
+  return out;
+}
+/* Rattache les transactions SumUp aux paiements « par lecteur » d'eviivo : même montant, puis l'heure la plus proche
+   (eviivo est rempli dans la foulée). Un paiement noté sans heure (00:00) se compare au jour. À plus de 2 h, et jusqu'à
+   3 jours, on ne rattache que s'il n'y a qu'une possibilité. Retourne Map(id du paiement -> transaction). */
+export function rapprocheSumup(txs, pays) {
+  const t = x => Date.parse(`${x.date}T${x.heure || "00:00"}:00Z`) / 6e4, pris = new Set(pays.map(p => p.sumup).filter(Boolean));
+  const T = [...new Map(txs.map(x => [x.ref, x])).values()].filter(x => !pris.has(x.ref)), L = pays.filter(p => !p.sumup && Number(p.carte) > 0 && parLecteur(p));
+  const paires = [];
+  for (const p of L) for (const x of T) {
+    if (Math.abs(x.montant - p.carte) > 0.005) continue;
+    const sansHeure = !p.heure || p.heure === "00:00", ecart = sansHeure && p.date === x.date ? 0 : Math.abs(t(p) - t(x));
+    if (ecart <= 4320) paires.push({ p, x, ecart });
+  }
+  const lien = new Map(), vu = new Set(), libre = q => !lien.has(q.p.id) && !vu.has(q.x.ref), prend = q => { lien.set(q.p.id, q.x); vu.add(q.x.ref); };
+  paires.sort((a, b) => a.ecart - b.ecart).filter(q => q.ecart <= 120).forEach(q => { if (libre(q)) prend(q); });
+  const reste = paires.filter(libre);
+  reste.filter(q => reste.filter(o => o.p === q.p || o.x === q.x).length === 1).forEach(prend);
+  return lien;
+}
+/* Récapitulatif mensuel des frais d'encaissement de la banque (texte du PDF, morceaux séparés par « | ») : la ligne TOTAL
+   donne le nombre d'encaissements, leur montant et la commission. Retourne { mois, n, total, frais } ou null. */
+const MOIS_R = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+export function lireRecapBanque(texte) {
+  const s = strip(texte).replace(/\s*\|[\s|]*/g, "|");
+  if (!/recapitulatif mensuel des frais d.?encaissement/.test(s.replace(/\|/g, " "))) return null;
+  const per = s.replace(/\|/g, " ").match(/\b01 ([a-z]+) (\d{4}) - \d\d ([a-z]+) (\d{4})/), M = per && per[1] === per[3] && per[2] === per[4] ? MOIS_R.indexOf(per[1]) + 1 : 0;
+  const t = s.match(/\|total\|(\d+)\|(\d[\d ]*,\d\d)\|(\d[\d ]*,\d\d)/);
+  return M && t ? { mois: `${per[2]}-${String(M).padStart(2, "0")}`, n: +t[1], total: parseNum(t[2]), frais: parseNum(t[3]) } : null;
+}
+/* Répartit la commission du mois entre les paiements du TPE virtuel, au prorata des montants (au centime près en tout) */
+export function repartitBanque(b, pays) {
+  const L = pays.filter(p => !parLecteur(p) && Number(p.carte) > 0 && String(p.date).startsWith(b.mois)).sort((x, y) => x.id < y.id ? -1 : 1);
+  const parts = new Map(); let cumul = 0, fait = 0;
+  for (const p of L) { cumul += Number(p.carte); const f = r2(r2(cumul * b.frais / b.total) - fait); parts.set(p.id, f); fait = r2(fait + f); }
+  return { parts, n: L.length, total: r2(cumul), reparti: fait, ok: L.length === b.n && Math.abs(cumul - b.total) < 0.005 };
+}
 /* Catégorie de caisse d'un paiement eviivo */
 export function caisseCat(meth) {
   const s = strip(meth);
@@ -148,11 +199,11 @@ export function parseCSV(text) {
 }
 
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
-   existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : Set des id déjà connus */
+   existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : paiements déjà enregistrés */
 const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
-export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = new Set(), P }) {
+export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
   const debut = P.debutEviivo || "0000";
-  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0 };
+  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
   const touched = new Set(), unchanged = new Set();
   for (const r of resas) {
     if (!r.arr || r.arr < debut) { stats.ignorees++; continue; }
@@ -187,11 +238,41 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
       }
     });
   }
-  const sejours = [...touched].map(id => { const s = work.get(id); const { id: _, ...data } = s; return { id, data }; });
-  const newPays = [];
+  const newPays = [], connus = new Set(oldPays.map(p => p.id));
   for (const p of pays) {
-    if (oldPays.has(p.id)) { stats.paiementsConnus++; continue; }
+    if (connus.has(p.id)) { stats.paiementsConnus++; continue; }
     stats.paiementsNouveaux++; const { id, ...data } = p; newPays.push({ id, data });
   }
-  return { sejours, paiements: newPays, stats };
+  /* frais des réservations pas encore pointées, quand ceux de chaque paiement sont connus */
+  let tous = [...oldPays, ...newPays.map(p => ({ id: p.id, ...p.data }))];
+  const lien = rapprocheSumup(txs, tous), majPays = [], change = new Set(lien.keys());
+  tous = tous.map(p => lien.has(p.id) ? { ...p, sumup: lien.get(p.id).ref, frais: lien.get(p.id).frais } : p);
+  for (const b of banques) {
+    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok });
+    tous = tous.map(p => { const f = R.parts.get(p.id); if (f == null || p.frais === f) return p; change.add(p.id); return { ...p, frais: f }; });
+  }
+  if (change.size) {
+    for (const p of tous) if (change.has(p.id)) { const { id, owner, ...data } = p, n = newPays.find(x => x.id === id); if (n) n.data = data; else majPays.push({ id, data }); }
+  }
+  const idx = indexPaiements(tous);
+  if (txs.length) {
+    const refs = new Set(txs.map(x => x.ref)), jours = txs.map(x => x.date).sort();
+    stats.sumupRattaches = tous.filter(p => refs.has(p.sumup)).length;
+    stats.sumupAbsents = [...new Set(tous.filter(p => parLecteur(p) && Number(p.carte) > 0 && !p.sumup && p.date >= jours[0] && p.date <= jours.at(-1)).map(p => p.resa))];
+    /* frais saisis à la main qui ne correspondent pas à SumUp : signalés, jamais modifiés */
+    for (const [id, l] of idx) {
+      const s = work.get(id) || existing.get(id), ps = l.filter(p => Number(p.carte)), saisi = parseNum(s?.m?.fraisCarte);
+      if (!s || s.fx || s.m?.fcAuto || saisi == null || !ps.some(p => refs.has(p.sumup)) || !ps.every(p => p.sumup)) continue;
+      const exact = fraisDe(ps, P); if (Math.abs(exact - saisi) > 0.011) stats.sumupEcarts.push({ id, client: s.client || "", saisi, exact });
+    }
+  }
+  for (const id of idx.keys()) {
+    const s = work.get(id) || existing.get(id); if (!s) continue;
+    const m = pointageAuto(s, idx, P); if (!m) continue;
+    work.set(id, { ...s, m });
+    stats.fraisAuto++; stats.fraisAutoTotal += m.fraisCarte;
+    if (!touched.has(id)) { touched.add(id); stats.modifiees++; if (unchanged.has(id)) stats.inchangees--; }
+  }
+  const sejours = [...touched].map(id => { const { id: _, ...data } = work.get(id); return { id, data }; });
+  return { sejours, paiements: [...newPays, ...majPays], stats };
 }
