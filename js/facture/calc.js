@@ -8,7 +8,7 @@
   Collection « factures », id « fa-<année>-<n° à 6 chiffres> » : { an, n, numero (DLG-2027-00001, la suite repart à 1 chaque année), type: "facture" | "avoir", sej (id du séjour ou du Day Spa), date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
   Une facture est figée au premier envoi (envoyeeLe ; envoi = "client" ou "cloture" du mois pour la comptabilité). Avant, on peut la rééditer sous le même numéro.
 */
-import { calc, r2 } from "../ca/calc.js";
+import { calc, moisComptable, r2 } from "../ca/calc.js";
 import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
 
 export const COL_FA = "factures";
@@ -198,7 +198,7 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
 
   return { manque, alertes, supp, extraAuto, gite, client, regle,
     doc: { etab: s.etab || "", modele: s.ent === "grange" ? "grange" : "domaine", client: { ...nomClient(client), adresse: lignesAdresse(client.adresse).join("\n"), pays: client.pays },
-      resa: s.id, ref: s.refAchat || "", arr: s.arr, dep: s.dep, lignes, totaux, recap, paiements: pays, paye, solde } };
+      resa: s.id, ref: s.refAchat || "", arr: s.arr, dep: s.dep, ...(aCheval(s) ? { mois: moisFacture(s) } : {}), lignes, totaux, recap, paiements: pays, paye, solde } };
 }
 
 /* ---------- Day Spa ---------- */
@@ -251,8 +251,13 @@ export const spaFacturables = (dayspa, mois) => dayspa.filter(r => (r.date || ""
   .sort((a, b) => a.date.localeCompare(b.date) || String(a.h1).localeCompare(String(b.h1)) || a.id.localeCompare(b.id));
 
 /* ---------- choix des réservations et numérotation ---------- */
+/* Mois où le séjour est facturé : celui du départ ; à cheval sur deux années, celui du CA (l'année de l'arrivée), comme Amaury le fait */
+const aCheval = s => !!s.arr && !!s.dep && s.arr.slice(0, 4) !== s.dep.slice(0, 4);
+export const moisFacture = s => aCheval(s) ? s.m?.mois || moisComptable(s.arr, s.dep) : (s.dep || "").slice(0, 7);
+/* Séjour facturable : terminé, ou compté dans un mois déjà fini */
+export const facturableLe = (s, jour) => (s.dep || "") <= jour || aCheval(s) && moisFacture(s) < jour.slice(0, 7);
 /* Séjours facturables d'un mois : confirmés, terminés dans le mois, montant positif, arrivés depuis eviivo */
-export const facturables = (sejours, mois) => sejours.filter(s => !s.fx && !s.ical && s.statut === "Confirmée" && (s.dep || "").startsWith(mois) && r2((+s.montant || 0) + (+s.m?.ajust || 0)) > 0)
+export const facturables = (sejours, mois) => sejours.filter(s => !s.fx && !s.ical && s.statut === "Confirmée" && moisFacture(s) === mois && r2((+s.montant || 0) + (+s.m?.ajust || 0)) > 0)
   .sort((a, b) => a.dep.localeCompare(b.dep) || a.arr.localeCompare(b.arr) || a.id.localeCompare(b.id));
 /* Facture en vigueur d'un séjour : la dernière pièce, si ce n'est pas un avoir */
 export function factureDe(factures, sejId) {
@@ -266,7 +271,7 @@ export function numeroter(factures, pieces, date, prefixe = DEF_FACT.prefixe) {
   return pieces.map(p => { const an = p.an || date.slice(0, 4), n = der[an] = (der[an] || 0) + 1,  numero = `${prefixe}${an}-` + String(n).padStart(5, "0"); return { id: `fa-${an}-${CLE(n)}`, data: { an, n, numero, type: p.type || "facture", sej: p.sej, date, doc: { ...p.doc, numero, date, type: p.type || "facture" } } }; });
 }
 /* Mois facturé en double : sa propre suite, pour que 2027 commence bien à 00001 */
-export const serieDe = doc => doc.dep.slice(0, 7) < DEF_FACT.debut ? doc.dep.slice(0, 4) : undefined;
+export const serieDe = doc => { const m = doc.mois || doc.dep.slice(0, 7); return m < DEF_FACT.debut ? m.slice(0, 4) : undefined; };
 /* Même contenu ? (la base range les clés dans un autre ordre) */
 const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
 export const differe = (f, doc) => JSON.stringify(canon(f.doc)) !== JSON.stringify(canon({ ...doc, numero: f.numero, date: f.date, type: f.type }));

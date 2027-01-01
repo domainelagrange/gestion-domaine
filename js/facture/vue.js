@@ -5,7 +5,7 @@ import { $, esc, eur, dateShort, todayS, toast } from "../util.js";
 import { indexPaiements } from "../ca/calc.js";
 import { COL_SEJ, COL_PAY, COL_PAR } from "../ca/data.js";
 import { ficheDe } from "../contrat/fiche.js";
-import { COL_FA, DEF_FACT, PAYS, preparer, facturables, preparerSpa, spaFacturables, factureDe, numeroter, serieDe, avoirDe, corriger, differe, nomFichier } from "./calc.js";
+import { COL_FA, DEF_FACT, PAYS, preparer, facturables, facturableLe, preparerSpa, spaFacturables, factureDe, numeroter, serieDe, avoirDe, corriger, differe, nomFichier } from "./calc.js";
 import { facturesPDF } from "./pdf.js";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -21,7 +21,7 @@ function analyse(ctx, P, L) {
   const st = ctx.store, idx = indexPaiements(st.list(COL_PAY)), F = factures(st), c = cfg(st);
   return L.map(s => {
     const f = factureDe(F, s.id), p = preparer(s, { P, paiements: idx.get(s.id) || [], fiche: ficheDe(st, s.id), cfg: c });
-    return { s, f, p, etat: f ? "faite" : s.fa?.eviivo ? "eviivo" : s.dep > todayS() ? "avenir" : p.manque.length ? "manque" : "prete" };
+    return { s, f, p, etat: f ? "faite" : s.fa?.eviivo ? "eviivo" : !facturableLe(s, todayS()) ? "avenir" : p.manque.length ? "manque" : "prete" };
   });
 }
 function analyseSpa(ctx, P, L) {
@@ -34,7 +34,7 @@ function analyseSpa(ctx, P, L) {
 /* un séjour ou un Day Spa, d'après son identifiant */
 function analyseId(ctx, P, id) { const s = ctx.store.get(COL_SEJ, id); return (s ? analyse(ctx, P, [s]) : analyseSpa(ctx, P, [ctx.store.get("dayspa", id)]))[0]; }
 /* séjours et Day Spa dont la facture pourrait sortir aujourd'hui, qu'elle soit déjà faite ou non */
-const essayables = R => R.filter(r => !r.p.manque.length && !r.p.sans && r.p.doc.dep <= todayS());
+const essayables = R => R.filter(r => !r.p.manque.length && !r.p.sans && (r.spa ? r.p.doc.dep <= todayS() : facturableLe(r.s, todayS())));
 const essai = r => ({ ...r.p.doc, numero: "ESSAI", date: todayS(), essai: true });
 const nonEnvoyees = R => R.filter(r => r.f && !r.f.envoyeeLe);
 const duMois = (ctx, P) => [...analyse(ctx, P, facturables(ctx.store.list(COL_SEJ), mois)), ...analyseSpa(ctx, P, spaFacturables(ctx.store.list("dayspa"), mois))].sort((a, b) => a.p.doc.dep.localeCompare(b.p.doc.dep));
@@ -70,7 +70,7 @@ export function drawFactures(ctx, P, el) {
         <td class="r">${r.etat === "faite" ? `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(r.f.id)}">PDF</button> ${r.f.envoyeeLe ? `<button class="btn ghost sm" data-act="fa-avoir" data-id="${esc(r.f.id)}">Avoir</button>` : `<button class="btn ghost sm" data-act="fa-corriger" data-id="${esc(r.f.id)}">Rééditer</button> <button class="btn ghost sm" data-act="fa-envoyee" data-id="${esc(r.f.id)}" title="À cliquer si le client reçoit sa facture avant la clôture">Envoyée au client</button>`}` : r.etat === "eviivo" || r.etat === "sans" ? "" : `<button class="btn ghost sm" data-act="fa-apercu" data-id="${esc(r.s.id)}">Aperçu</button>`}</td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="card empty">Aucun séjour terminé ni Day Spa en ${moisLib(mois)}.</div>`}
     ${av.length ? `<p class="small">Avoirs : ${av.map(f => `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(f.id)}">${esc(f.numero)} (annule ${esc(f.doc.annule)})</button>`).join(" ")}</p>` : ""}
-    <p class="muted small">Séjours confirmés dont le départ tombe dans le mois. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Day Spa : le nom suffit, TVA à ${Math.round(P.tvaSpa * 1000) / 10} %. Un bon cadeau vendu est un moyen de paiement : la facture du Day Spa porte le prix entier et sa TVA${c.bonPresta === "vente" ? ", sauf les bons prestation, déduits car leur TVA est comptée à la vente" : ""}. La part payée par un bon offert est déduite. Le nom passe tout seul en majuscules. Tant que le mois n'est pas clôturé, corrigez la fiche puis « Rééditer » : la facture garde son numéro. Après la clôture (envoi à la comptabilité), ou si elle est déjà partie chez le client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
+    <p class="muted small">Séjours confirmés dont le départ tombe dans le mois ; à cheval sur deux années, ils restent dans l'année de l'arrivée, comme dans le CA. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Day Spa : le nom suffit, TVA à ${Math.round(P.tvaSpa * 1000) / 10} %. Un bon cadeau vendu est un moyen de paiement : la facture du Day Spa porte le prix entier et sa TVA${c.bonPresta === "vente" ? ", sauf les bons prestation, déduits car leur TVA est comptée à la vente" : ""}. La part payée par un bon offert est déduite. Le nom passe tout seul en majuscules. Tant que le mois n'est pas clôturé, corrigez la fiche puis « Rééditer » : la facture garde son numéro. Après la clôture (envoi à la comptabilité), ou si elle est déjà partie chez le client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
     <details class="card" style="margin-top:14px"><summary><b>Réglages des factures</b></summary>
       <div class="form" style="margin-top:12px"><label class="f">Début des numéros (suivi de l'année et du numéro : ${esc(c.prefixe ?? DEF_FACT.prefixe)}${todayS().slice(0, 4)}-00001)<input type="text" data-fad="prefixe" maxlength="12" value="${esc(c.prefixe ?? DEF_FACT.prefixe)}"></label>
       <div class="grid3">${P.ents.map(e => `<label class="f">Taxe de séjour eviivo, ${esc(e.nom)} (€ par adulte et nuit)<input type="text" inputmode="decimal" data-fad="taxe:${esc(e.id)}" value="${esc(String(c.taxeEviivo?.[e.id] ?? DEF_FACT.taxeEviivo[e.id] ?? "").replace(".", ","))}"></label>`).join("")}
