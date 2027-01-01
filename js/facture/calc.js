@@ -14,7 +14,10 @@ import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
 export const COL_FA = "factures";
 export const DEF_FACT = {
   prefixe: "DLG-", debut: "2027-01", double: "2026-12", // double = mois facturé à la fois dans eviivo et ici, pour comparer (suite DLG-2026, rien ne part au comptable) ; debut = l'appli seule
-  taxeEviivo: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 }, // € par adulte et par nuit réglés dans eviivo (peut différer de CA > Réglages)
+  /* Taxe de séjour facturée par eviivo, € par adulte et par nuit : tarif changé par Amaury le 01/01/2027, les réservations déjà prises gardent l'ancien */
+  taxeAvant: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 },
+  taxeEviivo: { grange: 2.40, inspiration: 0.85, onirique: 2.40, authentique: 2.40 }, taxeDu: "2027-01-02",
+  taxeAirbnb: { grange: 2.41 }, // constaté sur les réservations Airbnb
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
@@ -101,17 +104,26 @@ const nomClient = c => ({ nom: [c.civ, c.prenom, c.nom].filter(Boolean).join(" "
 const SANS_AGENCE = ["Site web", "Direct", "Autre", ""];
 
 /*
-  Taxe de séjour réellement facturée au client. eviivo ne l'exporte pas à part, et son tarif peut différer de celui de l'appli :
-  sans cela, l'écart de quelques centimes passerait pour un supplément.
-  Dans l'ordre : taxe corrigée dans la fiche ; tarif de l'appli ou d'eviivo qui retombe juste (aucun supplément) ;
-  Airbnb (tarif de l'appli, arrondi à sa façon) : les centimes vont dans la taxe ; sinon tarif d'eviivo.
+  Taxe de séjour réellement facturée au client. eviivo ne l'exporte pas à part et chaque réservation garde le tarif du jour
+  où elle a été prise : plusieurs tarifs coexistent, et un mauvais tarif ferait passer quelques centimes pour un supplément.
+  Dans l'ordre : taxe corrigée dans la fiche ; tarif connu qui retombe juste (aucun supplément) ; Airbnb (arrondi à sa façon) :
+  tarif qui donne un supplément en euros ronds, les centimes vont dans la taxe ; sinon tarif en vigueur le jour de la réservation.
 */
+export function tarifsEviivo(ent, cfg = {}) { // [ancien, nouveau], en € par adulte et par nuit
+  const anc = DEF_FACT.taxeAvant[ent], nouv = cfg.taxeEviivo?.[ent] ?? DEF_FACT.taxeEviivo[ent];
+  return { avant: anc ?? nouv, apres: nouv ?? anc, du: cfg.taxeDu || DEF_FACT.taxeDu };
+}
 export function taxeFacturee(s, c, heb, adNuits, cfg = {}) {
   const t = s.m?.taxe; if (t != null && t !== "" || heb == null || !c.taxe) return c.taxe;
-  const ecart = r2(c.montant - heb), ev = r2(adNuits * (cfg.taxeEviivo?.[s.ent] ?? DEF_FACT.taxeEviivo[s.ent] ?? 0)) || c.taxe;
-  for (const x of [c.taxe, ev]) if (r2(ecart - x) === 0) return x;
-  if (s.canal === "Airbnb") { const sup = r2(ecart - c.taxe), rond = Math.round(sup); return Math.abs(sup - rond) <= 0.05 ? r2(ecart - rond) : c.taxe; }
-  return ev;
+  const e = tarifsEviivo(s.ent, cfg), ecart = r2(c.montant - heb), de = x => x == null ? c.taxe : r2(adNuits * x);
+  const jour = de((s.resaLe || s.arr) >= e.du ? e.apres : e.avant), tous = [jour, de(e.avant), de(e.apres), r2(c.taxe)];
+  const juste = tous.find(x => r2(ecart - x) === 0); if (juste != null) return juste;
+  if (s.canal === "Airbnb") {
+    if (DEF_FACT.taxeAirbnb[s.ent]) tous.push(de(DEF_FACT.taxeAirbnb[s.ent]));
+    const loin = x => { const u = r2(ecart - x); return Math.abs(u - Math.round(u)); }, x = tous.reduce((a, b) => loin(b) < loin(a) ? b : a);
+    if (loin(x) <= 0.05) return r2(ecart - Math.round(ecart - x));
+  }
+  return jour;
 }
 
 export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
