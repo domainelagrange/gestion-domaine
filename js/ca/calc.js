@@ -12,6 +12,7 @@
 
 export const DEF_PARAMS = {
   tva: 0.10, tvaSpa: 0.20,
+  supp20: "Formule Express, Crémant", supp20Du: "2027-01",  // suppléments de séjour à 20 % (choix d'Amaury), à partir de ce mois comptable
   fraisTpe: 0.0149, fraisLien: 0.025,  // frais SumUp : lecteur de carte, et paiements en ligne (lien, boutique)
   debutEviivo: "2025-01-01",
   taxe: {
@@ -132,6 +133,13 @@ export function moisComptable(arr, dep) {
 }
 
 /* Renvoie le détail chiffré d'une réservation (montants en €) */
+/* Part TTC des suppléments de séjour à 20 % (lus dans le rapport eviivo des suppléments) */
+const mots = v => ` ${strip(v).replace(/[^a-z0-9]+/g, " ").trim()} `;
+function suppA20(s, P, mois) {
+  if (!s.charges?.length || !P.supp20 || String(mois) < P.supp20Du) return 0;
+  const noms = P.supp20.split(",").map(mots).filter(x => x.trim());
+  return r2(s.charges.reduce((t, x) => { const n = mots(x.nom); return noms.some(k => n.includes(k)) ? t + num0(x.ttc) : t; }, 0));
+}
 export function calc(s, P) {
   const m = s.m || {};
   if (s.fx) { // réservation reprise d'un ancien tableau : chiffres figés
@@ -148,9 +156,10 @@ export function calc(s, P) {
   const fraisSite = has(m.fraisSite) ? num0(m.fraisSite) : num0(s.com);
   const fraisCarte = r2((montant === 0 ? 0 : num0(s.fcb)) + num0(m.fraisCarte));
   const taxe = has(m.taxe) ? num0(m.taxe) : (type === "Séjour" ? ad * nuits * tauxTaxe(P, +String(s.arr).slice(0, 4), s.ent) : 0);
-  const tva = has(m.tva) ? num0(m.tva) : r2((montant - taxe) * P.tva / (1 + P.tva));
+  const mois = m.mois || moisComptable(s.arr, s.dep), t20 = type === "Séjour" ? suppA20(s, P, mois) : 0;
+  const tva = has(m.tva) ? num0(m.tva) : r2((montant - taxe - t20) * P.tva / (1 + P.tva) + t20 * P.tvaSpa / (1 + P.tvaSpa));
   const net = r2(montant - fraisSite - fraisCarte - taxe - tva);
-  return { type, montant, fraisSite, fraisCarte, taxe: r2(taxe), tva, net, mois: m.mois || moisComptable(s.arr, s.dep), nuits, pers, nuitees: pers * nuits };
+  return { type, montant, fraisSite, fraisCarte, taxe: r2(taxe), tva, net, mois, nuits, pers, nuitees: pers * nuits };
 }
 
 /* Paiements par carte d'une réservation et état du pointage */
