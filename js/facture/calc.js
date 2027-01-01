@@ -5,7 +5,7 @@
   Sur la réservation (collection « sejours »), champ fa = informations de facturation saisies dans la fiche :
     { nom, prenom, civ, societe, pays, adresse, extra (libellé du supplément), extraTva, eviivo (N° de la facture déjà faite dans eviivo) }
   Collection « factures », id « fa-<numéro> » : { n, numero, type: "facture" | "avoir", sej, date, doc, envoyeeLe, corrections } ; doc = contenu du PDF.
-  Tant qu'une facture n'est pas marquée envoyée au client (envoyeeLe), on peut la rééditer sous le même numéro ; ensuite elle est figée.
+  Une facture est figée au premier envoi (envoyeeLe ; envoi = "client" ou "cloture" du mois pour la comptabilité). Avant, on peut la rééditer sous le même numéro.
 */
 import { calc, r2 } from "../ca/calc.js";
 import { decouperNom, civiliteDuPrenom } from "../contrat/prenoms.js";
@@ -146,7 +146,7 @@ const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" 
 export const differe = (f, doc) => JSON.stringify(canon(f.doc)) !== JSON.stringify(canon({ ...doc, numero: f.numero, date: f.date, type: f.type }));
 /* Facture corrigée : même numéro, même date, contenu repris de la fiche ; les dates de correction sont gardées */
 export function corriger(f, doc, le) {
-  if (f.type !== "facture" || f.envoyeeLe) throw new Error(`la facture ${f.numero} a été envoyée : il faut un avoir`);
+  if (f.type !== "facture" || f.envoyeeLe) throw new Error(`la facture ${f.numero} est figée : il faut un avoir`);
   const { id, owner, ...d } = f;
   return { ...d, corrections: [...(f.corrections || []), le], doc: { ...doc, numero: f.numero, date: f.date, type: f.type } };
 }

@@ -34,7 +34,7 @@ export function drawFactures(ctx, P, el) {
   const R = duMois(ctx, P), n = k => R.filter(r => r.etat === k).length, c = cfg(ctx.store), desc = { ...DEF_FACT.desc, ...(c.desc || {}) };
   const prop = R.filter(r => r.etat === "manque" && r.p.client.paysPropose);
   const logement = s => P.ents.find(e => e.id === s.ent)?.nom + (s.ch ? " · " + (P.ents.flatMap(e => e.chambres || []).find(x => x.id === s.ch)?.nom || "Gîte entier") : "");
-  const etat = r => r.etat === "faite" ? `<span class="pill ok">Facture ${esc(r.f.numero)}</span> ${r.f.envoyeeLe ? `<span class="pill off">Envoyée le ${dateShort(r.f.envoyeeLe)}</span>` : differe(r.f, r.p.doc) ? `<span class="pill wait">Fiche modifiée : à rééditer</span>` : `<span class="pill open">Pas encore envoyée</span>`}` : r.etat === "eviivo" ? `<span class="pill off">Déjà dans eviivo : ${esc(r.s.fa.eviivo)}</span>`
+  const etat = r => r.etat === "faite" ? `<span class="pill ok">Facture ${esc(r.f.numero)}</span> ${r.f.envoyeeLe ? `<span class="pill off">${r.f.envoi === "client" ? "Envoyée au client" : "Clôturée"} le ${dateShort(r.f.envoyeeLe)}</span>` : differe(r.f, r.p.doc) ? `<span class="pill wait">Fiche modifiée : à rééditer</span>` : `<span class="pill open">Modifiable</span>`}` : r.etat === "eviivo" ? `<span class="pill off">Déjà dans eviivo : ${esc(r.s.fa.eviivo)}</span>`
     : r.etat === "avenir" ? `<span class="pill off">Séjour pas terminé</span>` : r.etat === "prete" ? `<span class="pill open">Prête</span>` : `<span class="pill wait" style="white-space:normal">Manque : ${esc(r.p.manque.join(", "))}</span>`;
   const av = factures(ctx.store).filter(f => f.type === "avoir" && R.some(r => r.s.id === f.sej));
   el.innerHTML = `
@@ -43,7 +43,7 @@ export function drawFactures(ctx, P, el) {
       <button class="btn" data-act="fa-editer" ${n("prete") && !occupe ? "" : "disabled"}>Éditer les factures prêtes (${n("prete")})</button>
       ${prop.length ? `<button class="btn line sm" data-act="fa-pays">Confirmer les pays proposés (${prop.length})</button>` : ""}
       ${essayables(R).length ? `<button class="btn ghost sm" data-act="fa-essai" title="PDF marqués ESSAI, sans numéro : rien n'est enregistré">Essai du mois (${essayables(R).length})</button>` : ""}
-      ${nonEnvoyees(R).length ? `<button class="btn line sm" data-act="fa-envoyees">Tout marquer envoyé (${nonEnvoyees(R).length})</button>` : ""}
+      ${nonEnvoyees(R).length ? `<button class="btn line sm" data-act="fa-envoyees" title="À faire quand les factures partent à la comptabilité : elles sont alors figées">Clôturer le mois (${nonEnvoyees(R).length})</button>` : ""}
       ${n("faite") ? `<button class="btn ghost sm" data-act="fa-relire">Reprendre les PDF du mois (${n("faite")})</button>` : ""}
     </div>
     ${n("manque") ? `<p class="note">${n("manque")} séjour${n("manque") > 1 ? "s" : ""} à compléter avant facturation. Cliquez sur une ligne pour remplir la fiche.</p>` : ""}
@@ -51,10 +51,10 @@ export function drawFactures(ctx, P, el) {
       ${R.map(r => { const k = r.p.client; return `<tr class="click" data-act="open" data-id="${esc(r.s.id)}"><td>${dateShort(r.s.dep)}</td><td class="wrap"><b>${esc(k.nom)}</b> ${esc(k.prenom)}</td><td class="wrap">${esc(logement(r.s))}</td>
         <td>${k.pays ? esc(k.pays) : k.paysPropose ? `<button class="btn ghost sm" data-act="fa-pays1" data-id="${esc(r.s.id)}" title="Proposé d'après l'indicatif du téléphone. Cliquer pour confirmer.">${esc(k.paysPropose)} ?</button>` : `<span class="muted">—</span>`}</td>
         <td class="r num">${eur(r.p.doc.totaux.ttc)}</td><td class="wrap">${etat(r)}${!["faite", "eviivo"].includes(r.etat) && r.p.alertes.length ? `<br><span class="muted small">${esc(r.p.alertes.join(" · "))}</span>` : ""}</td>
-        <td class="r">${r.etat === "faite" ? `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(r.f.id)}">PDF</button> ${r.f.envoyeeLe ? `<button class="btn ghost sm" data-act="fa-avoir" data-id="${esc(r.f.id)}">Avoir</button>` : `<button class="btn ghost sm" data-act="fa-corriger" data-id="${esc(r.f.id)}">Rééditer</button> <button class="btn ghost sm" data-act="fa-envoyee" data-id="${esc(r.f.id)}">Envoyée</button>`}` : r.etat === "eviivo" ? "" : `<button class="btn ghost sm" data-act="fa-apercu" data-id="${esc(r.s.id)}">Aperçu</button>`}</td></tr>`; }).join("")}
+        <td class="r">${r.etat === "faite" ? `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(r.f.id)}">PDF</button> ${r.f.envoyeeLe ? `<button class="btn ghost sm" data-act="fa-avoir" data-id="${esc(r.f.id)}">Avoir</button>` : `<button class="btn ghost sm" data-act="fa-corriger" data-id="${esc(r.f.id)}">Rééditer</button> <button class="btn ghost sm" data-act="fa-envoyee" data-id="${esc(r.f.id)}" title="À cliquer si le client reçoit sa facture avant la clôture">Envoyée au client</button>`}` : r.etat === "eviivo" ? "" : `<button class="btn ghost sm" data-act="fa-apercu" data-id="${esc(r.s.id)}">Aperçu</button>`}</td></tr>`; }).join("")}
       </tbody></table></div>` : `<div class="card empty">Aucun séjour terminé en ${moisLib(mois)}.</div>`}
     ${av.length ? `<p class="small">Avoirs : ${av.map(f => `<button class="btn ghost sm" data-act="fa-pdf" data-id="${esc(f.id)}">${esc(f.numero)} (annule ${esc(f.doc.annule)})</button>`).join(" ")}</p>` : ""}
-    <p class="muted small">Séjours confirmés dont le départ tombe dans le mois. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Le nom passe tout seul en majuscules. Tant qu'une facture n'est pas marquée envoyée, corrigez la fiche puis « Rééditer » : elle garde son numéro. Une fois envoyée au client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
+    <p class="muted small">Séjours confirmés dont le départ tombe dans le mois. Chambres : nom, prénom et pays. Gîtes : nom, prénom, adresse complète et pays. Le nom passe tout seul en majuscules. Tant que le mois n'est pas clôturé, corrigez la fiche puis « Rééditer » : la facture garde son numéro. Après la clôture (envoi à la comptabilité), ou si elle est déjà partie chez le client, elle ne change plus : faites un avoir, puis une nouvelle facture.</p>
     <details class="card" style="margin-top:14px"><summary><b>Réglages des factures</b></summary>
       <div class="form" style="margin-top:12px"><label class="f">Début des numéros<input type="text" data-fad="prefixe" maxlength="12" value="${esc(c.prefixe ?? DEF_FACT.prefixe)}"></label>
       ${Object.keys(DEF_FACT.desc).map(k => `<label class="f">Description : ${esc(P.ents.find(e => e.id === k)?.nom || P.ents.flatMap(e => e.chambres || []).find(x => x.id === k)?.nom || "L'Inspiration en gîte entier")}<input type="text" data-fad="${k}" maxlength="120" value="${esc(desc[k])}"></label>`).join("")}</div></details>`;
@@ -70,7 +70,7 @@ export async function changeFacture(ctx, t) {
 export function champsFacture(ctx, P, s) {
   const [r] = analyse(ctx, P, [s]), f = s.fa || {}, a = preparer({ ...s, fa: {} }, { P, fiche: ficheDe(ctx.store, s.id) }).client, v = x => esc(x ?? "");
   return `<h3 style="margin:6px 0 0">Facture ${r.f ? `<span class="pill ok">${esc(r.f.numero)}</span>` : ""}</h3>
-    ${r.f ? `<p class="note info">${r.f.envoyeeLe ? `La facture ${esc(r.f.numero)} a été envoyée : un changement ici ne la modifie pas.` : `La facture ${esc(r.f.numero)} est éditée mais pas envoyée : après un changement ici, cliquez sur « Rééditer » dans Factures.`}</p>` : ""}
+    ${r.f ? `<p class="note info">${r.f.envoyeeLe ? `La facture ${esc(r.f.numero)} est figée : un changement ici ne la modifie pas.` : `La facture ${esc(r.f.numero)} est encore modifiable : après un changement ici, cliquez sur « Rééditer » dans Factures.`}</p>` : ""}
     <div class="grid3">
       <label class="f">Nom<input type="text" id="faNom" maxlength="80" value="${v(f.nom)}" placeholder="${v(a.nom)}"></label>
       <label class="f">Prénom<input type="text" id="faPrenom" maxlength="80" value="${v(f.prenom)}" placeholder="${v(a.prenom)}"></label>
@@ -145,15 +145,20 @@ export async function clicFacture(ctx, P, a, b) {
         await st.refresh(COL_FA);
         const f = st.get(COL_FA, b.dataset.id), [r] = analyse(ctx, P, [st.get(COL_SEJ, f.sej)]);
         if (r.p.manque.length) { toast(`Il manque : ${r.p.manque.join(", ")}`); break; }
-        if (!confirm(`Refaire la facture ${f.numero} avec les informations actuelles de la fiche ?\n\nElle garde son numéro et sa date. Total : ${eur(f.doc.totaux.ttc)} → ${eur(r.p.doc.totaux.ttc)}.\nÀ ne faire que si le client ne l'a pas encore reçue.`)) break;
+        if (!confirm(`Refaire la facture ${f.numero} avec les informations actuelles de la fiche ?\n\nElle garde son numéro et sa date. Total : ${eur(f.doc.totaux.ttc)} → ${eur(r.p.doc.totaux.ttc)}.\nÀ ne faire que si ni le client ni la comptabilité ne l'ont reçue.`)) break;
         const d = corriger(f, r.p.doc, todayS()); await st.put(COL_FA, f.id, d);
         (await facturesPDF([d.doc])).save(nomFichier(d.doc)); toast(`Facture ${f.numero} rééditée : remplacez l'ancien PDF`); break;
       }
       case "fa-envoyee": case "fa-envoyees": {
         await st.refresh(COL_FA);
-        const L = a === "fa-envoyees" ? nonEnvoyees(duMois(ctx, P)).map(r => r.f) : [st.get(COL_FA, b.dataset.id)].filter(f => !f.envoyeeLe); if (!L.length) break;
-        if (!confirm(`Marquer comme envoyée${L.length > 1 ? "s" : ""} au client : ${L.map(f => f.numero).join(", ")} ?\n\nEnsuite, une correction demandera un avoir et une nouvelle facture.`)) break;
-        await st.putMany(COL_FA, L.map(f => ({ id: f.id, data: { ...sans(f), envoyeeLe: todayS() } }))); break;
+        const mois1 = a === "fa-envoyees", R = mois1 ? duMois(ctx, P) : [];
+        const L = mois1 ? nonEnvoyees(R).map(r => r.f) : [st.get(COL_FA, b.dataset.id)].filter(f => !f.envoyeeLe); if (!L.length) break;
+        const modif = nonEnvoyees(R).filter(r => differe(r.f, r.p.doc)), pasFaites = R.filter(r => r.etat === "prete" || r.etat === "manque");
+        const noms = x => x.map(r => r.p.client.nom).join(", ");
+        if (!confirm(mois1
+          ? `Clôturer ${moisLib(mois)} : ${L.length} facture(s) transmise(s) à la comptabilité ?${modif.length ? `\n\nAttention, fiche modifiée mais facture pas rééditée : ${noms(modif)}` : ""}${pasFaites.length ? `\n\nSéjours pas encore facturés : ${noms(pasFaites)}` : ""}\n\nEnsuite, une correction demandera un avoir et une nouvelle facture.`
+          : `La facture ${L[0].numero} est envoyée au client ?\n\nEnsuite, une correction demandera un avoir et une nouvelle facture.`)) break;
+        await st.putMany(COL_FA, L.map(f => ({ id: f.id, data: { ...sans(f), envoyeeLe: todayS(), envoi: mois1 ? "cloture" : "client" } }))); break;
       }
       case "fa-avoir": {
         const f = st.get(COL_FA, b.dataset.id);
