@@ -3,7 +3,7 @@
   Les colonnes sont retrouvées par leur titre : l'ordre peut changer, ou des colonnes vides s'intercaler.
   Trois rapports reconnus : « Toutes les réservations » (CSV), « Rapport OTA » (commissions), « Paiements et remboursements ».
 */
-import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe, indexPaiements, pointageAuto, parLecteur, fraisLecteur, r2 } from "./calc.js";
+import { strip, parseDate, parseDateTime, parseNum, chambreDe, normCanal, fraisBookingDesNotes, entDe, indexPaiements, pointageAuto, parLecteur, fraisDe, r2 } from "./calc.js";
 import { paysDuTel } from "../facture/calc.js";
 
 /* Titres reconnus pour chaque colonne (export en français ou en anglais, variantes d'eviivo) */
@@ -151,6 +151,23 @@ export function rapprocheSumup(txs, pays) {
   reste.filter(q => reste.filter(o => o.p === q.p || o.x === q.x).length === 1).forEach(prend);
   return lien;
 }
+/* Récapitulatif mensuel des frais d'encaissement de la banque (texte du PDF, morceaux séparés par « | ») : la ligne TOTAL
+   donne le nombre d'encaissements, leur montant et la commission. Retourne { mois, n, total, frais } ou null. */
+const MOIS_R = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+export function lireRecapBanque(texte) {
+  const s = strip(texte).replace(/\s*\|[\s|]*/g, "|");
+  if (!/recapitulatif mensuel des frais d.?encaissement/.test(s.replace(/\|/g, " "))) return null;
+  const per = s.replace(/\|/g, " ").match(/\b01 ([a-z]+) (\d{4}) - \d\d ([a-z]+) (\d{4})/), M = per && per[1] === per[3] && per[2] === per[4] ? MOIS_R.indexOf(per[1]) + 1 : 0;
+  const t = s.match(/\|total\|(\d+)\|(\d[\d ]*,\d\d)\|(\d[\d ]*,\d\d)/);
+  return M && t ? { mois: `${per[2]}-${String(M).padStart(2, "0")}`, n: +t[1], total: parseNum(t[2]), frais: parseNum(t[3]) } : null;
+}
+/* Répartit la commission du mois entre les paiements du TPE virtuel, au prorata des montants (au centime près en tout) */
+export function repartitBanque(b, pays) {
+  const L = pays.filter(p => !parLecteur(p) && Number(p.carte) > 0 && String(p.date).startsWith(b.mois)).sort((x, y) => x.id < y.id ? -1 : 1);
+  const parts = new Map(); let cumul = 0, fait = 0;
+  for (const p of L) { cumul += Number(p.carte); const f = r2(r2(cumul * b.frais / b.total) - fait); parts.set(p.id, f); fait = r2(fait + f); }
+  return { parts, n: L.length, total: r2(cumul), reparti: fait, ok: L.length === b.n && Math.abs(cumul - b.total) < 0.005 };
+}
 /* Catégorie de caisse d'un paiement eviivo */
 export function caisseCat(meth) {
   const s = strip(meth);
@@ -184,9 +201,9 @@ export function parseCSV(text) {
 /* Prépare l'enregistrement d'un import : ne touche jamais aux corrections (m), au contrat (ct) ni aux chiffres figés.
    existing : Map(id -> réservation), resas : réservations lues, otaMap : commissions, pays : paiements lus, oldPays : paiements déjà enregistrés */
 const IMPORT_KEYS = ["ent", "etab", "nomCh", "ch", "refAchat", "client", "arr", "dep", "ad", "enf", "canal", "ical", "statut", "montant", "resaLe", "fcb", "prenomF", "nomF", "rch", "extras", "societe", "paysTel"];
-export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = [], txs = [], P }) {
+export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldPays = [], txs = [], banques = [], P }) {
   const debut = P.debutEviivo || "0000";
-  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [] };
+  const work = new Map(), stats = { nouvelles: 0, modifiees: 0, inchangees: 0, ignorees: 0, otaTrouvees: 0, otaSansResa: 0, paiementsNouveaux: 0, paiementsConnus: 0, sansLogement: 0, fraisAuto: 0, fraisAutoTotal: 0, sumupLus: txs.length, sumupRattaches: 0, sumupEcarts: [], sumupAbsents: [], banques: [] };
   const touched = new Set(), unchanged = new Set();
   for (const r of resas) {
     if (!r.arr || r.arr < debut) { stats.ignorees++; continue; }
@@ -226,12 +243,16 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
     if (connus.has(p.id)) { stats.paiementsConnus++; continue; }
     stats.paiementsNouveaux++; const { id, ...data } = p; newPays.push({ id, data });
   }
-  /* frais SumUp des réservations payées par lecteur de carte et pas encore pointées */
+  /* frais des réservations pas encore pointées, quand ceux de chaque paiement sont connus */
   let tous = [...oldPays, ...newPays.map(p => ({ id: p.id, ...p.data }))];
-  const lien = rapprocheSumup(txs, tous), majPays = [];
-  if (lien.size) {
-    tous = tous.map(p => lien.has(p.id) ? { ...p, sumup: lien.get(p.id).ref, frais: lien.get(p.id).frais } : p);
-    for (const p of tous) if (lien.has(p.id)) { const { id, owner, ...data } = p, n = newPays.find(x => x.id === id); if (n) n.data = data; else majPays.push({ id, data }); }
+  const lien = rapprocheSumup(txs, tous), majPays = [], change = new Set(lien.keys());
+  tous = tous.map(p => lien.has(p.id) ? { ...p, sumup: lien.get(p.id).ref, frais: lien.get(p.id).frais } : p);
+  for (const b of banques) {
+    const R = repartitBanque(b, tous); stats.banques.push({ ...b, appliN: R.n, appliTotal: R.total, reparti: R.reparti, ok: R.ok });
+    tous = tous.map(p => { const f = R.parts.get(p.id); if (f == null || p.frais === f) return p; change.add(p.id); return { ...p, frais: f }; });
+  }
+  if (change.size) {
+    for (const p of tous) if (change.has(p.id)) { const { id, owner, ...data } = p, n = newPays.find(x => x.id === id); if (n) n.data = data; else majPays.push({ id, data }); }
   }
   const idx = indexPaiements(tous);
   if (txs.length) {
@@ -241,8 +262,8 @@ export function planImport({ existing, resas = [], otaMaps = [], pays = [], oldP
     /* frais saisis à la main qui ne correspondent pas à SumUp : signalés, jamais modifiés */
     for (const [id, l] of idx) {
       const s = work.get(id) || existing.get(id), ps = l.filter(p => Number(p.carte)), saisi = parseNum(s?.m?.fraisCarte);
-      if (!s || s.fx || s.m?.fcAuto || saisi == null || !ps.some(p => refs.has(p.sumup)) || !ps.every(p => p.frais != null)) continue;
-      const exact = fraisLecteur(ps, P); if (Math.abs(exact - saisi) > 0.011) stats.sumupEcarts.push({ id, client: s.client || "", saisi, exact });
+      if (!s || s.fx || s.m?.fcAuto || saisi == null || !ps.some(p => refs.has(p.sumup)) || !ps.every(p => p.sumup)) continue;
+      const exact = fraisDe(ps, P); if (Math.abs(exact - saisi) > 0.011) stats.sumupEcarts.push({ id, client: s.client || "", saisi, exact });
     }
   }
   for (const id of idx.keys()) {

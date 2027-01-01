@@ -162,18 +162,19 @@ export function carteInfo(s, paiementsParResa) {
   const aVerifier = carte > 0 && (v == null || v === "" || (v !== "x" && Math.abs(num0(v) - carte) > 0.005));
   return { carte, type, aVerifier, paiements: ps };
 }
-/* Frais SumUp : montant exact (p.frais) si l'export SumUp a été importé, sinon taux fixe. Les paiements « par lecteur de carte » d'eviivo sont donc calculables. Ceux
-   « via le système » passent par le TPE virtuel de la banque, au taux variable : ils restent à saisir. */
+/* Frais d'un paiement : p.frais s'il est connu (export SumUp, récap de la banque), sinon taux fixe SumUp. Les paiements « par lecteur de carte » d'eviivo sont donc calculables. Ceux
+   « via le système » passent par le TPE virtuel de la banque, au taux variable : il faut son récap mensuel. */
 export const parLecteur = p => /lecteur|card (reader|machine)/.test(strip(p.meth));
-export const fraisLecteur = (ps, P) => r2(ps.filter(parLecteur).reduce((t, p) => t + (p.frais ?? r2((Number(p.carte) || 0) * (P.fraisTpe ?? 0))), 0));
-/* Corrections à poser sur une réservation à pointer payée uniquement par lecteur ; null = ne rien toucher.
+export const fraisConnus = p => p.frais != null || parLecteur(p);
+export const fraisDe = (ps, P) => r2(ps.filter(fraisConnus).reduce((t, p) => t + (p.frais ?? r2((Number(p.carte) || 0) * (P.fraisTpe ?? 0))), 0));
+/* Corrections à poser sur une réservation à pointer dont tous les frais sont connus ; null = ne rien toucher.
    Des frais saisis à la main, un pointage ou un remboursement ne sont jamais recalculés (fcAuto = posé par l'appli). */
 export function pointageAuto(s, paiementsParResa, P) {
   if (s.fx || !(P.fraisTpe > 0)) return null;
   const k = carteInfo(s, paiementsParResa), ps = k.paiements.filter(p => Number(p.carte)), m = s.m || {};
-  if (!ps.length || !(k.aVerifier || m.fcAuto) || !ps.every(p => parLecteur(p) && Number(p.carte) > 0)) return null;
+  if (!ps.length || !(k.aVerifier || m.fcAuto) || !ps.every(p => fraisConnus(p) && Number(p.carte) > 0)) return null;
   if (!m.fcAuto && (has(m.fraisCarte) || has(m.verif))) return null;
-  const fraisCarte = k.aVerifier || ps.some(p => p.frais != null) ? fraisLecteur(ps, P) : m.fraisCarte; // un changement de taux ne touche pas le passé
+  const fraisCarte = k.aVerifier || ps.some(p => p.frais != null) ? fraisDe(ps, P) : m.fraisCarte; // un changement de taux ne touche pas le passé
   return !k.aVerifier && fraisCarte === m.fraisCarte ? null : { ...m, fraisCarte, verif: k.carte, fcAuto: true };
 }
 export function indexPaiements(paiements) {

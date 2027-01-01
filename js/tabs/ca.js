@@ -1,8 +1,8 @@
 /* Onglet Chiffre d'affaires : import des exports eviivo, réservations par logement, tableau de bord, remplissage, caisse (les contrats ont leur propre onglet).
    Calculs : js/ca/calc.js (mêmes règles que le classeur « CA automatisé »). */
 import { $, esc, eur, eur0, dateShort, todayS, addDays, toast, download, csv } from "../util.js";
-import { presencesTaxe, caPeriode, calc, carteInfo, parLecteur, fraisLecteur, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
-import { detect, parseResa, parseOta, parsePaie, parseSumup, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
+import { presencesTaxe, caPeriode, calc, carteInfo, fraisConnus, fraisDe, indexPaiements, parCanal, r2, parseNum, CANAUX, modeSpa, mergeParams, moisComptable, tauxTaxe } from "../ca/calc.js";
+import { detect, parseResa, parseOta, parsePaie, parseSumup, lireRecapBanque, parseCSV, planImport, caisseCat, KIND_LABEL } from "../ca/eviivo.js";
 import { estClasseur, lireClasseur } from "../ca/classeur.js";
 import { COL_SEJ, COL_PAY, COL_PAR, params, objectifs, totauxAnnee, tauxAnnee, caParMois } from "../ca/data.js";
 import { COL_FC, avecContrat, ouvrirFiche, majFiche } from "../contrat/fiche.js";
@@ -277,7 +277,7 @@ function openFiche(id) {
   const v = x => x == null ? "" : esc(String(x));
   const caisse = ctx.store.list(COL_PAY).filter(p => p.resa === s.id && p.caisse);
   const pays = [...k.paiements.filter(p => p.carte), ...caisse.filter(p => !p.carte)].sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
-  const lect = k.paiements.filter(p => p.carte && parLecteur(p));
+  const parCarte = k.paiements.filter(p => p.carte), connus = parCarte.filter(fraisConnus);
   const d = $("#caDlg");
   d.innerHTML = `<form method="dialog" id="fSej">
     <div class="dh"><h2>${esc(s.client || "Réservation")} <span class="muted small" style="font-weight:500">N° ${esc(s.id)}</span></h2><button class="iconbtn" type="button" data-act="close" aria-label="Fermer">✕</button></div>
@@ -304,7 +304,7 @@ function openFiche(id) {
       </div>
       <div class="card" style="background:var(--sunk);padding:12px 14px" id="fxCalc"></div>
       ${pays.length ? `<h3 style="margin:6px 0 0">Paiements reçus</h3><div class="tablewrap"><table class="t"><tbody>${pays.map(p => `<tr><td>${dateShort(p.date)}</td><td>${esc(p.meth)}${p.typeCarte ? ` · ${esc(p.typeCarte)}` : ""}</td><td class="muted">${esc(p.desc || "")}</td><td class="r num">${eur(p.carte || p.caisse)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>${lect.length ? `<p class="muted small" style="margin:0">${m.fcAuto ? "Frais calculés par l'appli" : "Part SumUp"} : ${eur(fraisLecteur(lect, P))} pour ${eur(sum(lect.map(p => Number(p.carte))))} payés par lecteur (${lect.every(p => p.frais != null) ? "export SumUp" : taux2(P.fraisTpe)}).${lect.length < k.paiements.filter(p => p.carte).length ? " Ajoutez les frais du TPE virtuel de la banque." : ""}</p>` : ""}` : ""}`}
+      ${k.carte ? `<label class="check"><input type="checkbox" id="fxVerif" ${!k.aVerifier ? "checked" : ""}> Frais de carte vérifiés pour ${eur(k.carte)} payés par carte${m.verif && m.verif !== "x" && Math.abs(m.verif - k.carte) > 0.005 ? ` <span class="pill wait">nouveau paiement depuis la vérification (${eur(m.verif)})</span>` : ""}</label>${m.fcAuto ? `<p class="muted small" style="margin:0">Frais remplis par l'appli.</p>` : connus.length ? `<p class="muted small" style="margin:0">Frais connus : ${eur(fraisDe(connus, P))} pour ${eur(sum(connus.map(p => Number(p.carte))))}.</p>` : ""}${connus.length < parCarte.length ? `<p class="muted small" style="margin:0">${eur(sum(parCarte.filter(p => !fraisConnus(p)).map(p => Number(p.carte))))} passés par le TPE virtuel : frais connus avec le récap de la banque du mois.</p>` : ""}` : ""}`}
       ${gite ? `<h3 style="margin:6px 0 0">Contrat</h3><div class="chips" style="display:flex;gap:14px;flex-wrap:wrap">
         ${[["form", "Formulaire envoyé"], ["envoye", "Contrat envoyé"], ["signe", "Contrat signé"], ["merci", "Remerciements"]].map(([k2, l]) => `<label class="check"><input type="checkbox" id="ct_${k2}" ${ct[k2] ? "checked" : ""}> ${l}</label>`).join("")}</div>
         ${avecContrat(s) && !RO() ? `<div><button class="btn line sm" type="button" data-act="fiche" data-id="${esc(s.id)}">Fiche client, formulaire et contrat</button></div>` : ""}` : ""}
@@ -527,8 +527,8 @@ function drawImport() {
   let h = `<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
     <section class="card">
       <label id="dz" class="dropzone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:14px;padding:34px 18px;text-align:center;cursor:pointer;min-height:170px">
-        <b style="font-size:17px">Déposez ici les exports eviivo et SumUp</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV ou Excel)</span>
-        <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt,.json" hidden></label>
+        <b style="font-size:17px">Déposez ici les exports eviivo, SumUp et banque</b><span class="muted">tous en même temps, ou cliquez pour les choisir (CSV, Excel ou PDF)</span>
+        <input type="file" id="dzFile" multiple accept=".csv,.xls,.xlsx,.txt,.json,.pdf" hidden></label>
       <div id="impRes" style="margin-top:14px"></div>
     </section>
     <section class="card"><h3 style="margin-top:0">Les exports à faire dans eviivo</h3>
@@ -538,11 +538,20 @@ function drawImport() {
         <li><b>Rapport OTA</b> : Check In From / To, tous les canaux, export Excel.</li>
         <li><b>Paiements et remboursements</b> : dates de paiement, avec la colonne « Réservation ».</li></ol>
       <p class="muted small"><b>SumUp</b> (facultatif) : l'export des transactions du mois, en CSV. Il met les frais exacts sur les paiements par lecteur de carte. Sans lui, ils sont calculés au taux des réglages.</p>
+      <p class="muted small"><b>Banque</b> : le récapitulatif mensuel des frais d'encaissement, en PDF. Ses frais sont répartis entre les réservations payées par le TPE virtuel ce mois-là.</p>
       <p class="muted small">Il suffit de couvrir les derniers mois et les réservations à venir : les réservations déjà connues sont mises à jour, les nouvelles s'ajoutent, et vos corrections sont gardées.</p>
       ${log.length ? `<h3>Derniers imports</h3><ul class="small" style="padding-left:18px">${log.slice(0, 5).map(l => `<li>${new Date(l.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${esc(l.by || "")} : ${l.nouvelles} nouvelle(s), ${l.modifiees} mise(s) à jour, ${l.paiements} paiement(s)</li>`).join("")}</ul>` : ""}
     </section></div>`;
   $("#caV").innerHTML = h;
   if (I) drawImpRes();
+}
+/* Texte d'un PDF, morceaux séparés par « | » (lu dans le navigateur, rien n'est envoyé) */
+async function textePdf(f) {
+  const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/", lib = await import(base + "pdf.min.mjs");
+  lib.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+  const doc = await lib.getDocument({ data: await f.arrayBuffer() }).promise, out = [];
+  for (let i = 1; i <= doc.numPages; i++) out.push(...(await (await doc.getPage(i)).getTextContent()).items.map(x => x.str));
+  return out.join("|");
 }
 async function lireFichiers(files) {
   if (!files.length) return;
@@ -556,6 +565,10 @@ async function lireFichiers(files) {
         if (j?.kind === "ca-ancien" && Array.isArray(j.records)) lus.push({ name: f.name, ancien: j.records.filter(r => r.col === COL_SEJ && String(r.id).startsWith("h:")) });
         else lus.push({ name: f.name, err: "Ce fichier JSON n'est pas une reprise des anciens tableaux." });
         continue;
+      }
+      if (/\.pdf$/i.test(f.name)) {
+        const banque = lireRecapBanque(await textePdf(f));
+        lus.push(banque ? { name: f.name, banque } : { name: f.name, err: "Ce PDF n'est pas reconnu comme le récapitulatif mensuel des frais d'encaissement de la banque." }); continue;
       }
       if (/\.(csv|txt)$/i.test(f.name)) {
         const buf = await f.arrayBuffer(), b = new Uint8Array(buf); let txt;
@@ -581,7 +594,7 @@ async function lireFichiers(files) {
 }
 function analyser() {
   const I = st.imp; P = params(ctx.store);
-  const resas = [], otaMaps = [], pays = [], txs = []; let unknown = new Set();
+  const resas = [], otaMaps = [], pays = [], txs = [], banques = []; let unknown = new Set();
   const existing = new Map(sejours().map(s => { const { owner, ...d } = s; return [s.id, d]; }));
   const cl = I.files.find(f => f.classeur);
   const an = I.files.find(f => f.ancien);
@@ -592,6 +605,7 @@ function analyser() {
   if (cl) { I.classeur = lireClasseur(cl.classeur, P, existing); cl.info = "classeur complet"; I.plan = null; I.unknown = []; return drawImpRes(); }
   for (const f of I.files) {
     if (f.err || f.ancien) continue;
+    if (f.banque) { banques.push(f.banque); continue; }
     if (f.det.kind === "resa") { const r = parseResa(f.rows, f.det, P); resas.push(...r.items); r.unknownEtabs.forEach(u => unknown.add(u)); f.info = `${r.items.length} réservation(s) · ${[...new Set(r.items.map(x => x.ent ? entNom(x.ent) : "logement inconnu"))].join(", ")}`; }
     else if (f.det.kind === "ota") { const o = parseOta(f.rows, f.det); otaMaps.push(o.map); f.info = `${o.lignes} ligne(s) de commission`; }
     else if (f.det.kind === "sumup") { const x = parseSumup(f.rows, f.det); txs.push(...x); f.info = `${x.length} paiement(s), ${eur(r2(sum(x.map(y => y.frais))))} de frais`; }
@@ -599,20 +613,21 @@ function analyser() {
   }
   const oldPays = ctx.store.list(COL_PAY);
   I.unknown = [...unknown].filter(Boolean);
-  I.plan = planImport({ existing, resas, otaMaps, pays, oldPays, txs, P });
+  I.plan = planImport({ existing, resas, otaMaps, pays, oldPays, txs, banques, P });
   drawImpRes();
 }
 function drawImpRes() {
   const I = st.imp, el = $("#impRes"); if (!el || !I) return;
   const S = I.plan?.stats;
-  el.innerHTML = `<div class="tablewrap"><table class="t"><tbody>${I.files.map(f => `<tr><td style="white-space:normal"><b>${esc(f.name)}</b><br><span class="muted small">${f.err ? `<span style="color:var(--danger)">${esc(f.err)}</span>` : f.classeur ? "Classeur « CA automatisé »" : f.ancien ? "Anciens tableaux 2019-2024" : `${KIND_LABEL[f.det.kind]} · ${esc(f.info || "")}`}</span></td></tr>`).join("")}</tbody></table></div>
+  el.innerHTML = `<div class="tablewrap"><table class="t"><tbody>${I.files.map(f => `<tr><td style="white-space:normal"><b>${esc(f.name)}</b><br><span class="muted small">${f.err ? `<span style="color:var(--danger)">${esc(f.err)}</span>` : f.classeur ? "Classeur « CA automatisé »" : f.ancien ? "Anciens tableaux 2019-2024" : f.banque ? `Récap de la banque, ${MOIS[+f.banque.mois.slice(5) - 1].toLowerCase()} ${f.banque.mois.slice(0, 4)} · ${f.banque.n} paiement(s), ${eur(f.banque.frais)} de frais` : `${KIND_LABEL[f.det.kind]} · ${esc(f.info || "")}`}</span></td></tr>`).join("")}</tbody></table></div>
     ${I.classeur ? `<div class="note info" style="margin-top:12px"><b>Reprise du classeur Excel.</b> ${I.classeur.stats.reservations} réservations, ${I.classeur.stats.corrections} lignes de corrections (frais, pointage carte…), ${I.classeur.stats.contrats} suivis de contrat, ${I.classeur.stats.paiements} paiements, les objectifs, l'historique avant 2025 et les taux de taxe de séjour.</div>
       <div class="actions" style="margin-top:12px"><button class="btn" data-act="clSave">Reprendre ces données</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
     ${I.ancien ? `<div class="note info" style="margin-top:12px"><b>Réservations des anciens tableaux.</b> ${I.ancien.records.length} lignes, avec leurs montants tels qu'ils figuraient dans les tableaux : ${Object.entries(I.ancien.par).map(([k, n]) => `${esc(k)} (${n})`).join(", ")}. Si elles ont déjà été reprises, elles sont simplement remplacées.</div>
       <div class="actions" style="margin-top:12px"><button class="btn" data-act="ancSave">Reprendre ces réservations</button><button class="btn ghost" data-act="impCancel">Annuler</button></div>` : ""}
     ${I.unknown?.length ? `<div class="note" style="margin-top:12px"><b>Établissement inconnu.</b> À quel logement correspond-il ?${I.unknown.map(u => `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><span>« ${esc(u)} »</span><select data-etab="${esc(u)}"><option value="">Choisir…</option>${P.ents.map(e => `<option value="${e.id}">${esc(e.nom)}</option>`).join("")}</select></div>`).join("")}</div>` : ""}
     ${S ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><span class="l">Nouvelles réservations</span><span class="v num">${S.nouvelles}</span></div><div class="kpi"><span class="l">Mises à jour</span><span class="v num">${S.modifiees}</span><span class="s">${S.inchangees} sans changement</span></div><div class="kpi"><span class="l">Paiements</span><span class="v num">${S.paiementsNouveaux}</span><span class="s">nouveaux · ${S.paiementsConnus} déjà connus</span></div></div>
-      ${S.fraisAuto ? `<p class="note info">Frais de carte SumUp calculés pour ${S.fraisAuto} réservation${S.fraisAuto > 1 ? "s" : ""} (frais exacts de l'export SumUp, sinon ${taux2(P.fraisTpe)} des paiements par lecteur) : ${eur(r2(S.fraisAutoTotal))} au total. Les paiements passés par le TPE virtuel de la banque restent à vérifier.</p>` : ""}
+      ${S.fraisAuto ? `<p class="note info">Frais de carte remplis pour ${S.fraisAuto} réservation${S.fraisAuto > 1 ? "s" : ""} : ${eur(r2(S.fraisAutoTotal))} au total. Vos frais déjà saisis ne changent pas.</p>` : ""}
+      ${S.banques.map(b => `<p class="${b.ok ? "muted small" : "note"}">Banque, ${MOIS[+b.mois.slice(5) - 1].toLowerCase()} ${b.mois.slice(0, 4)} : ${b.ok ? `les ${b.n} paiements (${eur(b.total)}) sont tous dans l'appli, ${eur(b.frais)} répartis entre eux.` : `${b.n} paiement(s) pour ${eur(b.total)} sur le récap, mais ${b.appliN} pour ${eur(b.appliTotal)} dans l'appli. Importez les paiements eviivo de ce mois ; en attendant, ${eur(b.reparti)} de frais sont répartis.`}</p>`).join("")}
       ${S.sumupLus ? `<p class="muted small">SumUp : ${S.sumupRattaches} paiement(s) sur ${S.sumupLus} rattachés à une réservation. Les autres sont en général des Day Spa ou des bons cadeaux.</p>` : ""}
       ${S.sumupAbsents.length ? `<p class="note">Paiements par lecteur notés dans eviivo mais introuvables dans l'export SumUp, réservation(s) ${S.sumupAbsents.map(esc).join(", ")} : frais calculés au taux habituel.</p>` : ""}
       ${S.sumupEcarts.length ? `<div class="note"><b>Frais saisis à la main différents de SumUp</b> (non modifiés, à corriger dans la fiche si besoin) :${S.sumupEcarts.map(e => `<br>${esc(e.client)} N° ${esc(e.id)} : ${eur(e.saisi)} saisis, ${eur(e.exact)} chez SumUp`).join("")}</div>` : ""}
