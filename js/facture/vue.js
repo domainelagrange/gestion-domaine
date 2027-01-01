@@ -1,4 +1,4 @@
-/* CA > Factures : contrôle des séjours terminés et des Day Spa du mois, puis édition de toutes les factures prêtes.
+/* Onglet Factures : contrôle des séjours terminés et des Day Spa du mois, puis édition de toutes les factures prêtes.
    Une facture éditée est numérotée et enregistrée (collection « factures ») : corrigeable sous le même numéro
    tant qu'elle n'est pas marquée envoyée au client, puis figée (un avoir l'annule). L'essai sort les PDF du mois sans numéro et sans rien enregistrer. */
 import { $, esc, eur, dateShort, todayS, toast } from "../util.js";
