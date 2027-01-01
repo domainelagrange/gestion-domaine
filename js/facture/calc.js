@@ -18,6 +18,8 @@ export const DEF_FACT = {
   taxeAvant: { grange: 2.42, inspiration: 0.88, onirique: 2.42, authentique: 2.42 },
   taxeEviivo: { grange: 2.40, inspiration: 0.85, onirique: 2.40, authentique: 2.40 }, taxeDu: "2027-01-02",
   taxeAirbnb: { grange: 2.41 }, // constaté sur les réservations Airbnb
+  /* Suppléments des séjours à 20 % : formules Day Spa (règle d'Amaury) et alcool. Le reste suit l'hébergement, comme sur les factures eviivo. */
+  tva20: "Formule Express, Formule Relaxation, Formule Détente, Formule Privilège, Crémant, Champagne, Vin, Bière",
   desc: {
     Auto: "Chambre Lits Jumeaux avec Salle de Bains Privative", Train: "Chambre Familiale avec Salle de Bains Privative",
     Textile: "Chambre Double avec Salle de Bains Privative", Jouet: "Chambre avec Salle de Bains Privative", Gite: "Gîte entier L'Inspiration",
@@ -129,10 +131,14 @@ export function taxeFacturee(s, c, heb, adNuits, cfg = {}) {
   return jour;
 }
 /* Suppléments et remises du rapport eviivo : les lignes de même nom et de même montant sont regroupées, une date par ligne */
-function lignesCharges(L, chambre, taux) {
+export function a20(nom, cfg = {}) {
+  const t = ` ${sansAcc(nom).replace(/[^a-z0-9]+/g, " ")} `; if (/ petits? dejeuners? /.test(t)) return false;
+  return String(cfg.tva20 ?? DEF_FACT.tva20).split(",").map(x => sansAcc(x).replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean).some(x => t.includes(` ${x} `));
+}
+function lignesCharges(L, chambre, tauxDe) {
   const G = new Map();
   for (const x of [...L].sort((a, b) => a.date.localeCompare(b.date))) { const k = `${x.nom}|${x.ttc}`; if (!G.has(k)) G.set(k, { ...x, dates: [] }); G.get(k).dates.push(x.date); }
-  return [...G.values()].map(g => ligne({ dates: g.dates, chambre, desc: g.nom, qte: g.dates.length }, r2(g.ttc * g.dates.length), taux));
+  return [...G.values()].map(g => ligne({ dates: g.dates, chambre, desc: g.nom, qte: g.dates.length }, r2(g.ttc * g.dates.length), tauxDe(g.nom)));
 }
 
 export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
@@ -153,7 +159,7 @@ export function preparer(s, { P, paiements = [], fiche = null, cfg = {} }) {
   const e = tarifsEviivo(s.ent, cfg), adT = [e.avant, e.apres].map(x => x ? r2(taxe / x / n) : 0).find(k => Number.isInteger(k) && k > ad) || ad;
   if (adT !== ad) alertes.push(`taxe de séjour facturée pour ${adT} adultes, ${ad} dans la réservation`);
   if (taxe) lignes.push({ dates, chambre: ch, desc: `Taxe de séjour ${nb(adT, "Adulte")} ${nb(enf, "Enfant")}`, pu: 0, qte: n, ht: 0, taux: 0, tva: taxe, ttc: taxe, taxe: true });
-  if (heb != null) lignes.push(...lignesCharges(charges, ch, f.extraTva ?? taux));
+  if (heb != null) lignes.push(...lignesCharges(charges, ch, nom => a20(nom, cfg) ? P.tvaSpa : taux));
   const extraAuto = supp < 0 ? "Remise" : extrasLisibles(s.extras);
   if (supp) {
     const lib = txt(f.extra) || extraAuto;
